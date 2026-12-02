@@ -54,19 +54,19 @@ export const GuestShareHelpModal: React.FC<GuestShareHelpModalProps> = ({
         <div className="p-5 overflow-y-auto space-y-4 text-xs sm:text-sm text-slate-300 leading-relaxed">
           <div className="p-3.5 rounded-xl bg-[#080B12] border border-slate-800/80 space-y-1.5">
             <p className="font-semibold text-slate-100">
-              ၁။ ဖုန်းထဲတင် ၁၀၀% တိုက်ရိုက်သုံးနိုင်ပါသည် (Server မလိုပါ)
+              ၁။ မည်သူမဆို Share Link ဖွင့်၍ တိုက်ရိုက်သုံးနိုင်ပါသည်
             </p>
             <p className="text-xs text-slate-400">
-              ယခု Myanmar MV Studio သည် 100% Client-Side Static App ဖြစ်သွားပြီဖြစ်သောကြောင့် Netlify Link သို့မဟုတ် Android APK ထဲတွင် မည်သူမဆို Google Login ဝင်စရာမလိုဘဲ Video Preview, Color, ဖောင့် ၁၀ မျိုး, Logo နှင့် Video Export များကို တိုက်ရိုက်သုံးနိုင်ပါသည်။
+              AI Studio ညာဘက်အပေါ်ရှိ <span className="text-slate-200 font-medium">Share App</span> မှတစ်ဆင့် Publish လုပ်ထားသော Link ကို ဖွင့်ရုံဖြင့် မြန်မာ/English သီချင်းစာတန်းထုတ်ခြင်း၊ EN→မြန်မာ ဘာသာပြန်ခြင်း၊ အဝင်/အထွက် ချိန်ညှိခြင်း၊ Color Grading, ဖောင့် ၁၀ မျိုး, Logo နှင့် Video Export များကို Login မလိုဘဲ တိုက်ရိုက်သုံးနိုင်ပါသည်။
             </p>
           </div>
 
           <div className="p-3.5 rounded-xl bg-[#080B12] border border-slate-800/80 space-y-1.5">
             <p className="font-semibold text-slate-100">
-              ၂။ AI စာတန်းထိုးထုတ်ရန် Gemini API Key ထည့်သွင်းနည်း
+              ၂။ Server ချိတ်ဆက်မှုနှင့် HTTP 404 မဖြစ်စေရန်
             </p>
             <p className="text-xs text-slate-400">
-              AI စာတန်းထိုး (သို့) ဘာသာပြန်သုံးလိုပါက Google AI Studio (aistudio.google.com/apikey) မှ အခမဲ့ Gemini API Key တစ်ခုယူပြီး AI စာတန်း Panel ထဲတွင် တစ်ကြိမ် Save ထားရုံဖြင့် မိမိဖုန်း Browser ထဲတွင် လုံခြုံစွာ သိမ်းဆည်းသုံးစွဲနိုင်ပါသည်။
+              AI စာတန်းထုတ်ခြင်းနှင့် ဘာသာပြန်စနစ်သည် Server ဘက်မှ တိုက်ရိုက်အလုပ်လုပ်ပါသည်။ Netlify ကဲ့သို့ Static Web Hosting တွင် Backend Server မပါသောကြောင့် 404 ဖြစ်နိုင်သဖြင့် AI Studio ၏ Share App Link (Full-Stack Server) ဖြင့်သာ မျှဝေအသုံးပြုပါ။
             </p>
           </div>
 

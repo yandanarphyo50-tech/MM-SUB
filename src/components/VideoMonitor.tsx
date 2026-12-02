@@ -620,7 +620,7 @@ export const VideoMonitor: React.FC<VideoMonitorProps> = ({
                     : 'ဗီဒီယို ထည့်ရန် နှိပ်ပါ'}
                 </p>
                 <p className="text-xs text-slate-400">
-                  MP4, MOV, WebM, MKV · AI စာတန်းထိုး · Color Grading · Logo
+                  MP4, MOV, WebM, MKV · စာတန်း အဝင်/အထွက် · Color Grading · Logo
                 </p>
               </div>
             </button>
@@ -682,7 +682,7 @@ export const VideoMonitor: React.FC<VideoMonitorProps> = ({
               onCanPlay={() => setVideoPlaybackError(null)}
               onError={() => {
                 setVideoPlaybackError(
-                  'ဤဗီဒီယို Format/Codec ကို ဖုန်း Browser Preview တွင် တိုက်ရိုက်မဖွင့်နိုင်သော်လည်း AI စာတန်းထိုးထုတ်ခြင်း (သို့) MP4 / WebM ဖိုင် ပြောင်းရွေးခြင်းများ ပြုလုပ်နိုင်ပါသည်။'
+                  'ဤဗီဒီယို Format/Codec ကို ဖုန်း Browser Preview တွင် တိုက်ရိုက်မဖွင့်နိုင်သော်လည်း စာတန်းထည့်သွင်းခြင်း (သို့) MP4 / WebM ဖိုင် ပြောင်းရွေးခြင်းများ ပြုလုပ်နိုင်ပါသည်။'
                 );
               }}
               onTimeUpdate={(e) => {

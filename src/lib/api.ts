@@ -1,3 +1,13 @@
+export function apiUrl(path: string): string {
+  const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+  const base =
+    typeof env?.VITE_API_BASE_URL === 'string'
+      ? env.VITE_API_BASE_URL.trim().replace(/\/+$/, '')
+      : '';
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return base ? `${base}${normalizedPath}` : normalizedPath;
+}
+
 export function isEmbeddedIframe(): boolean {
   if (typeof window === 'undefined') return false;
   try {

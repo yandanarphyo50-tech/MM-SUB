@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Check,
   Clapperboard,
-  Download,
   ExternalLink,
   Globe,
   HelpCircle,
@@ -26,7 +25,6 @@ interface StudioHomeHubProps {
   copiedShareLink: boolean;
   onCopyShareLink: () => void;
   onOpenEditor: (initialTool?: StudioToolId | null) => void;
-  onOpenDownloader: () => void;
   onOpenToolsGuide: () => void;
   onOpenGuestShareHelp: () => void;
 }
@@ -38,7 +36,6 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
   copiedShareLink,
   onCopyShareLink,
   onOpenEditor,
-  onOpenDownloader,
   onOpenToolsGuide,
   onOpenGuestShareHelp,
 }) => {
@@ -66,7 +63,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                 Myanmar MV Studio
               </p>
               <p className="text-[11px] text-slate-400 truncate">
-                AI Subtitle · Color Grade · Video Downloader
+                မြန်မာ &amp; English သီချင်းစာတန်း · EN→MY ဘာသာပြန် · Color &amp; Logo
               </p>
             </div>
           </div>
@@ -86,19 +83,20 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
         </div>
       </header>
 
-      {/* Main Hub Canvas: Hero Card + 2 Tool Cards */}
+      {/* Main Hub Canvas: Hero Card + Video Edit Studio Card */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-4">
         {/* Hero Overview Card */}
         <section className="rounded-2xl bg-gradient-to-br from-[#101829] via-[#0D1320] to-[#0A0E17] border border-slate-800/80 p-5 sm:p-7 space-y-2.5">
           <p className="text-[11px] font-medium tracking-wide text-blue-400">
-            4K / HD STUDIO · BURMESE AI · VIDEO LINK DOWNLOADER
+            4K / HD STUDIO · MYANMAR &amp; ENGLISH SONG SUBTITLES · EN→MY TRANSLATE
           </p>
           <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight text-slate-100 text-balance leading-snug">
             ဖန်တီးမှုမြန်ဆန်သော 4K/HD Myanmar MV စတူဒီယို
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 max-w-2xl leading-relaxed">
-            သီချင်းဗီဒီယိုများကို တင်၍ သို့မဟုတ် Video Link ဖြင့် ဒေါင်းယူပြီး AI မြန်မာစာတန်းထိုး၊
-            ဖောင့် ၁၀ မျိုး၊ Color Grading နှင့် Logo များကို စနစ်တကျ တည်းဖြတ်ထုတ်ယူပါ။
+            မြန်မာသီချင်းများကို မြန်မာစာတန်းထိုးခြင်း၊ English သီချင်းများကို English စာတန်း သို့မဟုတ်
+            မြန်မာဘာသာပြန် စာတန်းထုတ်ခြင်း၊ စာသား အဝင်/အထွက် ချိန်ညှိခြင်း၊ မြန်မာဖောင့် ၁၀ မျိုး၊
+            Color Grading နှင့် Logo များကို စနစ်တကျ တည်းဖြတ်ထုတ်ယူပါ။
           </p>
           {hasVideo && (
             <div className="pt-2 text-xs text-blue-300 flex flex-wrap items-center gap-2">
@@ -116,62 +114,32 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
           )}
         </section>
 
-        {/* Exactly 2 Clean Tool Cards below the Hero */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Tool Card 1: Video Edit Studio */}
-          <div className="rounded-2xl bg-gradient-to-br from-[#131E38] via-[#10172B] to-[#0C111E] border border-blue-500/35 p-5 flex items-center justify-between gap-4">
+        {/* Primary Tool Card: Video Edit Studio */}
+        <section className="grid grid-cols-1 gap-4">
+          <div className="rounded-2xl bg-gradient-to-br from-[#131E38] via-[#10172B] to-[#0C111E] border border-blue-500/35 p-5 sm:p-6 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-12 h-12 rounded-xl bg-blue-500/15 border border-blue-400/25 flex items-center justify-center text-blue-400 shrink-0">
                 <Clapperboard className="w-6 h-6" />
               </div>
               <div className="min-w-0 space-y-1">
                 <p className="text-[10px] sm:text-[11px] font-medium text-blue-300 tracking-wide">
-                  AI SUBTITLE · COLOR · LOGO
+                  MY &amp; EN SUBTITLES · EN→MY TRANSLATE · COLOR · LOGO
                 </p>
                 <h2 className="font-display text-base sm:text-lg font-bold text-white leading-snug">
                   Video Edit Studio
                 </h2>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  စာတန်းထိုး · ဖောင့် ၁၀ မျိုး · Color &amp; MP4
+                  မြန်မာ/English သီချင်း စာတန်းထိုး · EN→မြန်မာ ဘာသာပြန် · အဝင်/အထွက် &amp; MP4
                 </p>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => onOpenEditor('ai_subtitle')}
+              onClick={() => onOpenEditor('srt_editor')}
               className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.99]"
             >
               <span>{hasVideo ? 'ဆက်ပြင်မည်' : 'ဖွင့်မည်'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Tool Card 2: Video Link Downloader */}
-          <div className="rounded-2xl bg-[#0F1420] border border-slate-800/80 p-5 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-sky-500/15 border border-sky-400/25 flex items-center justify-center text-sky-400 shrink-0">
-                <Download className="w-6 h-6" />
-              </div>
-              <div className="min-w-0 space-y-1">
-                <p className="text-[10px] sm:text-[11px] font-medium text-sky-300 tracking-wide">
-                  TIKTOK · FB · YOUTUBE · MP4 LINK
-                </p>
-                <h2 className="font-display text-base sm:text-lg font-bold text-slate-100 leading-snug">
-                  Video Link Downloader
-                </h2>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Link ထည့်၍ Video ဒေါင်းယူရန် &amp; Studio တွင်ပြင်ရန်
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={onOpenDownloader}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.99]"
-            >
-              <span>ဖွင့်မည်</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

@@ -1,62 +1,45 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
+  Clapperboard,
   ExternalLink,
   HelpCircle,
   MessageCircle,
-  Sparkles,
 } from 'lucide-react';
 import { GuestShareHelpModal } from './components/GuestShareHelpModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { StandaloneVideoDownloaderView } from './components/StandaloneVideoDownloaderView';
 import { StudioHomeHub } from './components/StudioHomeHub';
 import { StudioToolDeck } from './components/StudioToolDeck';
 import { ToolsGuideModal, type GuideToolTargetId } from './components/ToolsGuideModal';
 import { VideoMonitor } from './components/VideoMonitor';
 import {
-  extractFirstHttpUrl,
   getAsciiSafeMediaFilename,
   isInAppBrowser,
-  isOwnAppUrl,
   triggerBlobDownload,
   triggerDirectDownload,
   triggerObjectUrlDownload,
 } from './lib/api';
 import { exportVideoInBrowser } from './lib/clientCanvasExport';
-import {
-  downloadVideoLinkClient,
-  inspectVideoLinkClient,
-} from './lib/clientDownloader';
-import {
-  generateSubtitlesClient,
-  getStoredGeminiApiKey,
-  saveStoredGeminiApiKey,
-  translateSrtClient,
-} from './lib/clientGemini';
 import { prepareLogoFileForUpload } from './lib/logoMaker';
 import {
-  mergeSrtCues,
-  parseFlexInputTime,
-  parseSrt,
-  serializeSrt,
-} from './lib/srt';
+  transcribeAndTranslateSongApi,
+  translateSongLyricsApi,
+  type SongLanguageMode,
+  type SongTranslationOutputMode,
+} from './lib/songTranslateApi';
+import { parseSrt, serializeSrt } from './lib/srt';
 import {
   APP_BRAND_LOGO_URL,
   CREATOR_FACEBOOK_URL,
   DEFAULT_LOGO_CONFIG,
   DEFAULT_TEXT_LOGO_CONFIG,
   SUBTITLE_POSITIONS,
-  type DownloadQualityId,
-  type DownloadedVideoItem,
-  type GeminiModelId,
-  type InspectedVideoLinkInfo,
   type LogoOverlayConfig,
   type RenderResult,
   type StudioToolId,
   type StudioVideoMeta,
   type SubtitleAnimationId,
   type SubtitleColorId,
-  type SubtitleModeId,
   type SubtitlePositionId,
   type TextLogoConfig,
   type UploadedLogoMeta,
@@ -64,20 +47,13 @@ import {
   type VideoFitModeId,
 } from './lib/studioTypes';
 
-type AppViewMode = 'hub' | 'editor' | 'downloader';
+type AppViewMode = 'hub' | 'editor';
 
 function getViewModeFromLocation(): AppViewMode {
   if (typeof window === 'undefined') return 'hub';
   try {
     const pathname = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
     const viewParam = new URLSearchParams(window.location.search).get('view')?.toLowerCase();
-    if (
-      pathname === '/downloader' ||
-      pathname === '/video-downloader' ||
-      viewParam === 'downloader'
-    ) {
-      return 'downloader';
-    }
     if (
       pathname === '/studio' ||
       pathname === '/editor' ||
@@ -97,22 +73,11 @@ export default function App() {
   const [videoMeta, setVideoMeta] = useState<StudioVideoMeta | null>(null);
 
   const [viewMode, setViewMode] = useState<AppViewMode>(() => getViewModeFromLocation());
-  const [openToolId, setOpenToolId] = useState<StudioToolId | null>('ai_subtitle');
+  const [openToolId, setOpenToolId] = useState<StudioToolId | null>('srt_editor');
 
-  const [geminiApiKey, setGeminiApiKey] = useState<string>(() => getStoredGeminiApiKey());
-  const [modeId, setModeId] = useState<SubtitleModeId>('english_to_burmese');
-  const [modelId, setModelId] = useState<GeminiModelId>('gemini-3.5-flash-lite');
-  const [translationScope, setTranslationScope] = useState<'full' | 'range'>('full');
-  const [rangeStartInput, setRangeStartInput] = useState('00:00');
-  const [rangeEndInput, setRangeEndInput] = useState('');
-  const [mergeRangeIntoExisting, setMergeRangeIntoExisting] = useState(true);
-  const [customPrompt, setCustomPrompt] = useState('');
-  const [videoDuration, setVideoDuration] = useState(0);
   const [srtText, setSrtText] = useState('');
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [generateProgressText, setGenerateProgressText] = useState<string | null>(null);
-  const [isTranslatingSrt, setIsTranslatingSrt] = useState(false);
-  const [generateError, setGenerateError] = useState<string | null>(null);
+  const [isTranslatingSong, setIsTranslatingSong] = useState(false);
+  const [translateError, setTranslateError] = useState<string | null>(null);
 
   const [colorPresetId, setColorPresetId] = useState<string>('teal_orange');
   const [brightness, setBrightness] = useState<number>(0.0);
@@ -137,20 +102,6 @@ export default function App() {
   );
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
-
-  const [downloaderUrl, setDownloaderUrl] = useState('');
-  const [downloaderQuality, setDownloaderQuality] = useState<DownloadQualityId>('best');
-  const [inspectedLinkInfo, setInspectedLinkInfo] =
-    useState<InspectedVideoLinkInfo | null>(null);
-  const [isInspectingLink, setIsInspectingLink] = useState(false);
-  const [isDownloadingLink, setIsDownloadingLink] = useState(false);
-  const [linkDownloadError, setLinkDownloadError] = useState<string | null>(null);
-  const [downloadedItems, setDownloadedItems] = useState<DownloadedVideoItem[]>([]);
-  const [savingDownloadId, setSavingDownloadId] = useState<string | null>(null);
-  const [savingDownloadProgress, setSavingDownloadProgress] = useState<number | null>(
-    null
-  );
-  const [loadingToStudioId, setLoadingToStudioId] = useState<string | null>(null);
 
   const [isRendering, setIsRendering] = useState(false);
   const [renderProgress, setRenderProgress] = useState<number | null>(null);
@@ -177,12 +128,7 @@ export default function App() {
     setViewMode(nextMode);
     if (typeof window === 'undefined') return;
     try {
-      const targetPath =
-        nextMode === 'downloader'
-          ? '/downloader'
-          : nextMode === 'editor'
-          ? '/studio'
-          : '/';
+      const targetPath = nextMode === 'editor' ? '/studio' : '/';
       if (window.location.pathname !== targetPath) {
         window.history.pushState({ viewMode: nextMode }, '', targetPath);
       }
@@ -231,14 +177,6 @@ export default function App() {
     };
   }, [renderResult?.blobUrl]);
 
-  const handleSaveGeminiApiKey = useCallback((nextKey: string) => {
-    const saved = saveStoredGeminiApiKey(nextKey);
-    setGeminiApiKey(saved);
-    if (saved) {
-      setGenerateError(null);
-    }
-  }, []);
-
   const handleSelectFile = useCallback(
     (file: File) => {
       if (file.size === 0) {
@@ -247,11 +185,7 @@ export default function App() {
       }
 
       selectedFileRef.current = file;
-      setGenerateError(null);
       setRenderError(null);
-      setVideoDuration(0);
-      setRangeStartInput('00:00');
-      setRangeEndInput('');
       setRenderResult((prev) => {
         if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
         return null;
@@ -272,142 +206,6 @@ export default function App() {
     },
     [localVideoUrl]
   );
-
-  const handleGenerateSubtitles = useCallback(async () => {
-    const activeFile = selectedFileRef.current;
-    if (!activeFile) {
-      setGenerateError('ကျေးဇူးပြု၍ ဗီဒီယိုဖိုင် အရင်ရွေးချယ်ထည့်ပေးပါ။');
-      return;
-    }
-
-    const activeApiKey = geminiApiKey.trim() || getStoredGeminiApiKey();
-    if (!activeApiKey) {
-      setGenerateError(
-        'AI စာတန်းထိုးထုတ်ရန် အပေါ်ရှိ Gemini API Key အကွက်တွင် Key ထည့်သွင်းပြီး Save နှိပ်ပေးပါ။'
-      );
-      return;
-    }
-
-    let startSec: number | undefined;
-    let endSec: number | undefined;
-    if (translationScope === 'range') {
-      const parsedStart = rangeStartInput.trim()
-        ? parseFlexInputTime(rangeStartInput)
-        : 0;
-      if (parsedStart === null) {
-        setGenerateError('စမည့်အချိန် Format မမှန်ပါ (ဥပမာ- 00:30 သို့မဟုတ် 01:15)။');
-        return;
-      }
-      startSec = parsedStart;
-
-      if (rangeEndInput.trim()) {
-        const parsedEnd = parseFlexInputTime(rangeEndInput);
-        if (parsedEnd === null) {
-          setGenerateError('ဆုံးမည့်အချိန် Format မမှန်ပါ (ဥပမာ- 01:45 သို့မဟုတ် 03:00)။');
-          return;
-        }
-        if (parsedEnd <= parsedStart) {
-          setGenerateError('ဆုံးမည့်အချိန်သည် စမည့်အချိန်ထက် ကြီးရပါမည်။');
-          return;
-        }
-        endSec = parsedEnd;
-      } else if (videoDuration > 0) {
-        endSec = videoDuration;
-      }
-    }
-
-    setGenerateError(null);
-    setGenerateProgressText('အသံဖိုင်ခွဲထုတ်နေပါသည်...');
-    setIsGenerating(true);
-    try {
-      const data = await generateSubtitlesClient({
-        apiKey: activeApiKey,
-        file: activeFile,
-        mode: modeId,
-        model: modelId,
-        startSec,
-        endSec,
-        customPrompt: customPrompt.trim() || undefined,
-        onProgress: setGenerateProgressText,
-      });
-
-      if (!data.srt) {
-        throw new Error('AI ထံမှ စာတန်းမရရှိပါ။');
-      }
-
-      if (
-        translationScope === 'range' &&
-        mergeRangeIntoExisting &&
-        cues.length > 0
-      ) {
-        const incomingCues = parseSrt(data.srt);
-        const merged = mergeSrtCues(
-          cues,
-          incomingCues,
-          data.rangeStartSec ?? startSec,
-          data.rangeEndSec ?? endSec
-        );
-        setSrtText(serializeSrt(merged));
-      } else {
-        setSrtText(data.srt);
-      }
-    } catch (err) {
-      setGenerateError(
-        err instanceof Error ? err.message : 'AI စာတန်းထုတ်ရာတွင် အမှားဖြစ်ပွားပါသည်။'
-      );
-    } finally {
-      setIsGenerating(false);
-      setGenerateProgressText(null);
-    }
-  }, [
-    geminiApiKey,
-    modeId,
-    modelId,
-    translationScope,
-    rangeStartInput,
-    rangeEndInput,
-    mergeRangeIntoExisting,
-    customPrompt,
-    videoDuration,
-    cues,
-  ]);
-
-  const handleTranslateExistingSrt = useCallback(async () => {
-    if (!srtText.trim()) {
-      setGenerateError('ဘာသာပြန်ရန် .srt စာတန်းများ အရင်ထည့်ပေးပါ။');
-      return;
-    }
-
-    const activeApiKey = geminiApiKey.trim() || getStoredGeminiApiKey();
-    if (!activeApiKey) {
-      setGenerateError(
-        'ဘာသာပြန်ရန် "AI စာတန်း" ထဲတွင် Gemini API Key အရင်ထည့်သွင်းပြီး Save နှိပ်ပေးပါ။'
-      );
-      return;
-    }
-
-    setGenerateError(null);
-    setIsTranslatingSrt(true);
-    try {
-      const translatedSrt = await translateSrtClient({
-        apiKey: activeApiKey,
-        srtText,
-        mode: modeId,
-        model: modelId,
-        customPrompt: customPrompt.trim() || undefined,
-      });
-      if (!translatedSrt) {
-        throw new Error('AI ထံမှ ဘာသာပြန်စာတန်း မရရှိပါ။');
-      }
-      setSrtText(translatedSrt);
-    } catch (err) {
-      setGenerateError(
-        err instanceof Error ? err.message : 'AI ဘာသာပြန်ရာတွင် အမှားဖြစ်ပွားပါသည်။'
-      );
-    } finally {
-      setIsTranslatingSrt(false);
-    }
-  }, [geminiApiKey, srtText, modeId, modelId, customPrompt]);
 
   const handleUploadLogoFile = useCallback(async (rawFile: File) => {
     setLogoError(null);
@@ -456,187 +254,79 @@ export default function App() {
     }));
   }, []);
 
-  const handleInspectVideoLink = useCallback(async () => {
-    const trimmed = extractFirstHttpUrl(downloaderUrl);
-    if (!trimmed) {
-      setLinkDownloadError('Video Link (URL) အရင်ထည့်ပေးပါ။');
-      return;
-    }
-    if (trimmed !== downloaderUrl) {
-      setDownloaderUrl(trimmed);
-    }
-    if (isOwnAppUrl(trimmed)) {
-      setInspectedLinkInfo(null);
-      setLinkDownloadError(
-        'ဤ Link သည် Myanmar MV Studio App ၏ Link ဖြစ်နေပါသည် — ကျေးဇူးပြု၍ Direct .mp4 / .mp3 Media Link သို့မဟုတ် Video Link အစစ်ကို ထည့်ပေးပါ။'
-      );
-      return;
-    }
 
-    setLinkDownloadError(null);
-    setIsInspectingLink(true);
-    try {
-      const data = await inspectVideoLinkClient(trimmed);
-      setInspectedLinkInfo(data);
-    } catch (err) {
-      setInspectedLinkInfo(null);
-      setLinkDownloadError(
-        err instanceof Error
-          ? err.message
-          : 'Video Link စစ်ဆေးရာတွင် အမှားဖြစ်ပွားပါသည်။'
-      );
-    } finally {
-      setIsInspectingLink(false);
-    }
-  }, [downloaderUrl]);
 
-  const handleDownloadVideoFromLink = useCallback(async () => {
-    const trimmed = extractFirstHttpUrl(downloaderUrl);
-    if (!trimmed) {
-      setLinkDownloadError('Video Link (URL) အရင်ထည့်ပေးပါ။');
-      return;
-    }
-    if (trimmed !== downloaderUrl) {
-      setDownloaderUrl(trimmed);
-    }
-    if (isOwnAppUrl(trimmed)) {
-      setInspectedLinkInfo(null);
-      setLinkDownloadError(
-        'ဤ Link သည် Myanmar MV Studio App ၏ Link ဖြစ်နေပါသည် — ကျေးဇူးပြု၍ Direct .mp4 / .mp3 Media Link သို့မဟုတ် Video Link အစစ်ကို ထည့်ပေးပါ။'
-      );
-      return;
-    }
-
-    setLinkDownloadError(null);
-    setIsDownloadingLink(true);
-    try {
-      const item = await downloadVideoLinkClient(trimmed, downloaderQuality);
-      setDownloadedItems((prev) => [
-        item,
-        ...prev.filter((p) => p.downloadId !== item.downloadId),
-      ]);
-      setInspectedLinkInfo({
-        url: item.sourceUrl,
-        title: item.title,
-        platform: item.platform,
-        durationSec: item.durationSec,
-        isDirectFile: true,
-      });
-    } catch (err) {
-      setLinkDownloadError(
-        err instanceof Error
-          ? err.message
-          : 'Video Link မှ ဒေါင်းယူရာတွင် အမှားဖြစ်ပွားပါသည်။'
-      );
-    } finally {
-      setIsDownloadingLink(false);
-    }
-  }, [downloaderUrl, downloaderQuality]);
-
-  const handleSaveDownloadedFile = useCallback((item: DownloadedVideoItem) => {
-    setLinkDownloadError(null);
-    setSavingDownloadId(item.downloadId);
-    setSavingDownloadProgress(null);
-    try {
-      if (item.downloadUrl.startsWith('blob:')) {
-        triggerObjectUrlDownload(item.downloadUrl, item.filename);
-      } else {
-        triggerDirectDownload(item.downloadUrl, item.filename);
-      }
-    } finally {
-      setSavingDownloadId(null);
-      setSavingDownloadProgress(null);
-    }
-  }, []);
-
-  const handleShareDownloadedFile = useCallback(async (item: DownloadedVideoItem) => {
-    if (item.sizeBytes > 150 * 1024 * 1024) {
-      setLinkDownloadError(
-        'ဖိုင်အရွယ်အစား 150 MB ထက် ကြီးသောကြောင့် "Video ဖုန်းထဲ Save မည်" ခလုတ်ဖြင့် ဒေါင်းလုဒ်ဆွဲပါ။'
-      );
-      return;
-    }
-
-    if (!item.downloadUrl.startsWith('blob:')) {
-      triggerDirectDownload(item.downloadUrl, item.filename);
-      return;
-    }
-
-    setLinkDownloadError(null);
-    setSavingDownloadId(item.downloadId);
-    setSavingDownloadProgress(null);
-    try {
-      const res = await fetch(item.downloadUrl);
-      const blob = await res.blob();
-      const safeName = getAsciiSafeMediaFilename(
-        item.filename,
-        item.isAudioOnly ? '.mp3' : '.mp4'
-      );
-      const file = new File([blob], safeName, {
-        type: item.mimeType || (item.isAudioOnly ? 'audio/mpeg' : 'video/mp4'),
-      });
-      if (
-        typeof navigator !== 'undefined' &&
-        typeof navigator.canShare === 'function' &&
-        navigator.canShare({ files: [file] })
-      ) {
-        await navigator.share({
-          files: [file],
-          title: item.title || safeName,
-        });
-      } else {
-        triggerBlobDownload(blob, safeName);
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        return;
-      }
-      triggerObjectUrlDownload(item.downloadUrl, item.filename);
-    } finally {
-      setSavingDownloadId(null);
-      setSavingDownloadProgress(null);
-    }
-  }, []);
-
-  const handleUseDownloadedInStudio = useCallback(
-    async (item: DownloadedVideoItem) => {
-      if (item.isAudioOnly) return;
-      if (!item.downloadUrl.startsWith('blob:')) {
-        setLinkDownloadError(
-          'ဤ External Link ၏ Server သည် Browser CORS ခွင့်ပြုမထားသောကြောင့် Studio ထဲသို့ တိုက်ရိုက်သွင်းမရပါ — "Video ဖုန်းထဲ Save မည်" ဖြင့် အရင်ဒေါင်းပြီးမှ Studio ထဲတွင် Video ဖိုင်ရွေးထည့်ပေးပါ။'
-        );
-        return;
+  const handleTranslateVideoToBurmese = useCallback(
+    async (
+      songLanguage: SongLanguageMode,
+      outputMode: SongTranslationOutputMode,
+      styleNote?: string
+    ): Promise<boolean> => {
+      const file = selectedFileRef.current;
+      if (!file) {
+        setTranslateError('ကျေးဇူးပြု၍ မြန်မာ သို့မဟုတ် English သီချင်း Video/Audio ဖိုင် အရင်ထည့်ပေးပါ။');
+        return false;
       }
 
-      setLinkDownloadError(null);
-      setLoadingToStudioId(item.downloadId);
+      setTranslateError(null);
+      setIsTranslatingSong(true);
       try {
-        const res = await fetch(item.downloadUrl);
-        const videoBlob = await res.blob();
-        const safeName = getAsciiSafeMediaFilename(item.filename, '.mp4');
-        const localFile = new File([videoBlob], safeName, {
-          type: item.mimeType || 'video/mp4',
+        const result = await transcribeAndTranslateSongApi({
+          file,
+          songLanguage,
+          outputMode,
+          styleNote,
         });
-        handleSelectFile(localFile);
-        if (item.durationSec) {
-          setVideoDuration(item.durationSec);
-        }
-        navigateView('editor');
-        setOpenToolId('ai_subtitle');
-        setTimeout(() => {
-          monitorSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 80);
+        setSrtText(result.srt);
+        setActiveMonitorTab('preview');
+        return true;
       } catch (err) {
-        setLinkDownloadError(
+        setTranslateError(
           err instanceof Error
             ? err.message
-            : 'Studio ထဲသို့ ဗီဒီယိုထည့်ရာတွင် အမှားဖြစ်ပွားပါသည်။'
+            : 'သီချင်းစာတန်း ထုတ်ယူရာတွင် အမှားဖြစ်ပွားပါသည်။'
         );
+        return false;
       } finally {
-        setLoadingToStudioId(null);
+        setIsTranslatingSong(false);
       }
     },
-    [handleSelectFile, navigateView]
+    []
+  );
+
+  const handleTranslateExistingCuesToBurmese = useCallback(
+    async (outputMode: SongTranslationOutputMode, styleNote?: string): Promise<boolean> => {
+      if (cues.length === 0) {
+        setTranslateError('ဘာသာပြန်ရန် စာတန်းများ အရင်ထည့်ပေးပါ။');
+        return false;
+      }
+
+      setTranslateError(null);
+      setIsTranslatingSong(true);
+      try {
+        const translated = await translateSongLyricsApi({
+          lines: cues.map((c, idx) => ({ index: idx + 1, text: c.text })),
+          outputMode,
+          styleNote,
+        });
+        const updatedCues = cues.map((cue, idx) => ({
+          ...cue,
+          text: translated[idx]?.formatted || cue.text,
+        }));
+        setSrtText(serializeSrt(updatedCues));
+        return true;
+      } catch (err) {
+        setTranslateError(
+          err instanceof Error
+            ? err.message
+            : 'စာတန်းများကို မြန်မာဘာသာပြန်ရာတွင် အမှားဖြစ်ပွားပါသည်။'
+        );
+        return false;
+      } finally {
+        setIsTranslatingSong(false);
+      }
+    },
+    [cues]
   );
 
   const handleRenderVideo = useCallback(async () => {
@@ -831,10 +521,6 @@ export default function App() {
 
   const jumpToTool = useCallback(
     (toolId: GuideToolTargetId) => {
-      if (toolId === 'video_downloader') {
-        navigateView('downloader');
-        return;
-      }
       navigateView('editor');
       setOpenToolId(toolId);
       setTimeout(() => scrollToSection(toolsSectionRef), 60);
@@ -843,7 +529,7 @@ export default function App() {
   );
 
   const openEditor = useCallback(
-    (initialTool: StudioToolId | null = 'ai_subtitle') => {
+    (initialTool: StudioToolId | null = 'srt_editor') => {
       navigateView('editor');
       if (initialTool !== undefined) {
         setOpenToolId(initialTool);
@@ -851,10 +537,6 @@ export default function App() {
     },
     [navigateView]
   );
-
-  const openDownloader = useCallback(() => {
-    navigateView('downloader');
-  }, [navigateView]);
 
   const shareableUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -918,52 +600,8 @@ export default function App() {
           copiedShareLink={copiedShareLink}
           onCopyShareLink={handleCopyShareLink}
           onOpenEditor={openEditor}
-          onOpenDownloader={openDownloader}
           onOpenToolsGuide={() => setShowToolsGuide(true)}
           onOpenGuestShareHelp={() => setShowGuestShareHelp(true)}
-        />
-        <ToolsGuideModal
-          isOpen={showToolsGuide}
-          onClose={() => setShowToolsGuide(false)}
-          onSelectTool={(toolId) => jumpToTool(toolId)}
-        />
-        <GuestShareHelpModal
-          isOpen={showGuestShareHelp}
-          onClose={() => setShowGuestShareHelp(false)}
-          shareableUrl={shareableUrl}
-          copiedShareLink={copiedShareLink}
-          onCopyShareLink={handleCopyShareLink}
-        />
-        <OfflineIndicator />
-      </>
-    );
-  }
-
-  if (viewMode === 'downloader') {
-    return (
-      <>
-        <StandaloneVideoDownloaderView
-          urlInput={downloaderUrl}
-          onChangeUrlInput={setDownloaderUrl}
-          qualityId={downloaderQuality}
-          onChangeQuality={setDownloaderQuality}
-          inspectedInfo={inspectedLinkInfo}
-          isInspecting={isInspectingLink}
-          isDownloadingLink={isDownloadingLink}
-          downloadError={linkDownloadError}
-          downloadedItems={downloadedItems}
-          savingItemId={savingDownloadId}
-          savingProgress={savingDownloadProgress}
-          loadingToStudioId={loadingToStudioId}
-          canShareFile={canShareMp4}
-          onInspectLink={handleInspectVideoLink}
-          onDownloadFromLink={handleDownloadVideoFromLink}
-          onSaveDownloadedFile={handleSaveDownloadedFile}
-          onShareDownloadedFile={handleShareDownloadedFile}
-          onUseDownloadedInStudio={handleUseDownloadedInStudio}
-          onBackHome={() => navigateView('hub')}
-          onOpenStudio={() => openEditor('ai_subtitle')}
-          inAppBrowserBanner={inAppBrowserBanner}
         />
         <ToolsGuideModal
           isOpen={showToolsGuide}
@@ -1018,10 +656,10 @@ export default function App() {
           >
             <button
               type="button"
-              onClick={() => jumpToTool('ai_subtitle')}
+              onClick={() => jumpToTool('srt_editor')}
               className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              AI Subtitles
+              စာတန်း အဝင်/အထွက်
             </button>
             <button
               type="button"
@@ -1061,7 +699,7 @@ export default function App() {
               disabled={(!videoMeta && !localVideoUrl) || isRendering}
               className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-500 text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Clapperboard className="w-3.5 h-3.5" />
               <span>
                 {isRendering
                   ? renderProgress !== null
@@ -1093,7 +731,6 @@ export default function App() {
               seekRequestTime={seekRequestTime}
               onSeekHandled={handleSeekHandled}
               onTimeUpdateExternal={setCurrentTime}
-              onDurationChangeExternal={setVideoDuration}
               colorPresetId={colorPresetId}
               brightness={brightness}
               contrast={contrast}
@@ -1128,37 +765,19 @@ export default function App() {
               openToolId={openToolId}
               onToggleTool={handleToggleTool}
               onOpenTool={setOpenToolId}
-              geminiApiKey={geminiApiKey}
-              onSaveGeminiApiKey={handleSaveGeminiApiKey}
-              modeId={modeId}
-              onChangeMode={setModeId}
-              modelId={modelId}
-              onChangeModel={setModelId}
-              translationScope={translationScope}
-              onChangeTranslationScope={setTranslationScope}
-              rangeStartInput={rangeStartInput}
-              onChangeRangeStartInput={setRangeStartInput}
-              rangeEndInput={rangeEndInput}
-              onChangeRangeEndInput={setRangeEndInput}
-              mergeRangeIntoExisting={mergeRangeIntoExisting}
-              onChangeMergeRangeIntoExisting={setMergeRangeIntoExisting}
-              customPrompt={customPrompt}
-              onChangeCustomPrompt={setCustomPrompt}
-              videoDuration={videoDuration}
-              isGenerating={isGenerating}
-              generateProgressText={generateProgressText}
-              generateError={generateError}
-              onGenerateSubtitles={handleGenerateSubtitles}
               srtText={srtText}
               onChangeSrtText={setSrtText}
               cues={cues}
               currentTime={currentTime}
-              isTranslatingSrt={isTranslatingSrt}
-              onTranslateExistingSrt={handleTranslateExistingSrt}
               onSeekTo={(sec) => {
                 setActiveMonitorTab('preview');
                 setSeekRequestTime(sec);
               }}
+              isTranslatingSong={isTranslatingSong}
+              translateError={translateError}
+              onClearTranslateError={() => setTranslateError(null)}
+              onTranslateVideoToBurmese={handleTranslateVideoToBurmese}
+              onTranslateExistingCuesToBurmese={handleTranslateExistingCuesToBurmese}
               colorPresetId={colorPresetId}
               onChangeColorPreset={setColorPresetId}
               brightness={brightness}

@@ -309,7 +309,7 @@ export const PhoneInstallBanner: React.FC<PhoneInstallBannerProps> = ({
       try {
         await navigator.share({
           title: 'Myanmar MV Studio',
-          text: 'သီချင်း Video စာတန်းထိုး နှင့် Video Link Downloader App ကို ဖုန်းထဲတင်သုံးနိုင်ပါသည်',
+          text: 'English သီချင်း မြန်မာဘာသာပြန်၊ စာတန်း အဝင်/အထွက်၊ ဖောင့် ၁၀ မျိုး နှင့် Color Grading App ကို ဖုန်းထဲတင်သုံးနိုင်ပါသည်',
           url: shareUrl,
         });
         setSharedNative(true);

@@ -2,17 +2,16 @@ import React, { useEffect, useState } from 'react';
 import {
   Check,
   Clapperboard,
-  Clock,
+  Copy,
   Download,
   ExternalLink,
-  Eye,
-  EyeOff,
   FileDown,
   FileText,
   ImagePlus,
-  KeyRound,
   Languages,
   Maximize2,
+  Play,
+  Plus,
   RotateCcw,
   Share2,
   Sliders,
@@ -26,34 +25,36 @@ import {
   isInAppBrowser,
   triggerBlobDownload,
 } from '../lib/api';
-import { cleanGeminiApiKey } from '../lib/clientGemini';
 import {
-  formatSecondsToClock,
+  translateSongLyricsApi,
+  type SongLanguageMode,
+  type SongTranslationOutputMode,
+} from '../lib/songTranslateApi';
+import {
+  formatSecondsToSrt,
+  formatTimecodeDisplay,
   offsetSrtCues,
+  parseFlexInputTime,
+  parseSrt,
   serializeSrt,
   type SrtCue,
 } from '../lib/srt';
 import {
   COLOR_PRESETS,
   CREATOR_FACEBOOK_URL,
-  GEMINI_MODELS,
-  LOGO_ANIMATIONS,
   LOGO_POSITIONS,
   MYANMAR_FONTS,
   SUBTITLE_ANIMATIONS,
   SUBTITLE_COLORS,
-  SUBTITLE_MODES,
   SUBTITLE_POSITIONS,
   TEXT_LOGO_ANIMATIONS,
   VIDEO_ASPECT_PRESETS,
   VIDEO_FIT_MODES,
-  type GeminiModelId,
   type LogoOverlayConfig,
   type RenderResult,
   type StudioToolId,
   type SubtitleAnimationId,
   type SubtitleColorId,
-  type SubtitleModeId,
   type SubtitlePositionId,
   type TextLogoConfig,
   type UploadedLogoMeta,
@@ -62,6 +63,97 @@ import {
 } from '../lib/studioTypes';
 import { LogoStudioPanel } from './LogoStudioPanel';
 
+interface TimecodeSlotInputProps {
+  seconds: number;
+  ariaLabel: string;
+  onCommit: (nextSeconds: number) => void;
+}
+
+const TimecodeSlotInput: React.FC<TimecodeSlotInputProps> = ({
+  seconds,
+  ariaLabel,
+  onCommit,
+}) => {
+  const [text, setText] = useState(() => formatTimecodeDisplay(seconds));
+
+  useEffect(() => {
+    setText(formatTimecodeDisplay(seconds));
+  }, [seconds]);
+
+  const commit = () => {
+    const parsed = parseFlexInputTime(text);
+    if (parsed !== null && parsed >= 0) {
+      onCommit(parsed);
+      setText(formatTimecodeDisplay(parsed));
+    } else {
+      setText(formatTimecodeDisplay(seconds));
+    }
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      aria-label={ariaLabel}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+          e.currentTarget.blur();
+        }
+      }}
+      className="w-full min-w-0 h-8 px-2 rounded-md bg-zinc-900 border border-zinc-800 font-mono text-[11px] tabular-nums text-zinc-100 focus:outline-none focus:border-amber-500/70"
+    />
+  );
+};
+
+interface CueTextSlotInputProps {
+  value: string;
+  onChangeText: (nextText: string) => void;
+}
+
+const CueTextSlotInput: React.FC<CueTextSlotInputProps> = ({
+  value,
+  onChangeText,
+}) => {
+  const [localText, setLocalText] = useState(value);
+  const [isFocused, setIsFocused] = useState(false);
+
+  useEffect(() => {
+    if (!isFocused) {
+      setLocalText(value);
+    }
+  }, [value, isFocused]);
+
+  return (
+    <textarea
+      rows={localText.includes('\n') ? 2 : 1}
+      value={localText}
+      onFocus={() => setIsFocused(true)}
+      onBlur={() => {
+        setIsFocused(false);
+        const trimmed = localText.trim();
+        if (trimmed && trimmed !== value) {
+          onChangeText(trimmed);
+        } else {
+          setLocalText(value);
+        }
+      }}
+      onChange={(e) => {
+        const nextVal = e.target.value;
+        setLocalText(nextVal);
+        if (nextVal.trim()) {
+          onChangeText(nextVal);
+        }
+      }}
+      className="w-full rounded-md bg-zinc-900/70 border border-zinc-800/80 px-2.5 py-1.5 text-xs sm:text-sm text-zinc-100 focus:outline-none focus:border-amber-500/70 resize-none leading-snug"
+    />
+  );
+};
+
 interface StudioToolDeckProps {
   hasVideo: boolean;
   hasLocalVideo?: boolean;
@@ -69,39 +161,26 @@ interface StudioToolDeckProps {
   onToggleTool: (toolId: StudioToolId) => void;
   onOpenTool: (toolId: StudioToolId) => void;
 
-  // Tool 1: AI Subtitle Generator (Direct Client-Side Gemini)
-  geminiApiKey: string;
-  onSaveGeminiApiKey: (key: string) => void;
-  modeId: SubtitleModeId;
-  onChangeMode: (mode: SubtitleModeId) => void;
-  modelId: GeminiModelId;
-  onChangeModel: (model: GeminiModelId) => void;
-  translationScope: 'full' | 'range';
-  onChangeTranslationScope: (scope: 'full' | 'range') => void;
-  rangeStartInput: string;
-  onChangeRangeStartInput: (val: string) => void;
-  rangeEndInput: string;
-  onChangeRangeEndInput: (val: string) => void;
-  mergeRangeIntoExisting: boolean;
-  onChangeMergeRangeIntoExisting: (val: boolean) => void;
-  customPrompt: string;
-  onChangeCustomPrompt: (val: string) => void;
-  videoDuration: number;
-  isGenerating: boolean;
-  generateProgressText?: string | null;
-  generateError: string | null;
-  onGenerateSubtitles: () => void;
-
-  // Tool 2: SRT Editor & Sync
+  // Tool 1: Song Lyrics In/Out, SRT Editor & EN->MY Translation
   srtText: string;
   onChangeSrtText: (text: string) => void;
   cues: SrtCue[];
   currentTime: number;
-  isTranslatingSrt: boolean;
-  onTranslateExistingSrt: () => void;
   onSeekTo: (seconds: number) => void;
+  isTranslatingSong: boolean;
+  translateError: string | null;
+  onClearTranslateError: () => void;
+  onTranslateVideoToBurmese: (
+    songLanguage: SongLanguageMode,
+    outputMode: SongTranslationOutputMode,
+    styleNote?: string
+  ) => Promise<boolean>;
+  onTranslateExistingCuesToBurmese: (
+    outputMode: SongTranslationOutputMode,
+    styleNote?: string
+  ) => Promise<boolean>;
 
-  // Tool 3: Color Grading
+  // Tool 2: Color Grading
   colorPresetId: string;
   onChangeColorPreset: (id: string) => void;
   brightness: number;
@@ -112,7 +191,7 @@ interface StudioToolDeckProps {
   onChangeSaturation: (val: number) => void;
   onResetAdjustments: () => void;
 
-  // Tool 4: 10 Myanmar Fonts & Subtitle Style
+  // Tool 3: 10 Myanmar Fonts & Subtitle Style
   fontName: string;
   onChangeFontName: (name: string) => void;
   fontSize: number;
@@ -128,7 +207,7 @@ interface StudioToolDeckProps {
   subtitleAnimation: SubtitleAnimationId;
   onChangeSubtitleAnimation: (anim: SubtitleAnimationId) => void;
 
-  // Tool 5: Custom Logo / Animated Text Logo
+  // Tool 4: Custom Logo / Animated Text Logo
   logoMeta: UploadedLogoMeta | null;
   logoConfig: LogoOverlayConfig;
   textLogoConfig: TextLogoConfig;
@@ -139,7 +218,7 @@ interface StudioToolDeckProps {
   onChangeTextLogoConfig: (next: TextLogoConfig) => void;
   onRemoveLogo: () => void;
 
-  // Tool 6: Video Size / Aspect Ratio (TikTok / YouTube)
+  // Tool 5: Video Size / Aspect Ratio (TikTok / YouTube)
   videoAspectId: VideoAspectId;
   onChangeVideoAspect: (id: VideoAspectId) => void;
   videoFitMode: VideoFitModeId;
@@ -166,34 +245,16 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
   openToolId,
   onToggleTool,
   onOpenTool,
-  geminiApiKey,
-  onSaveGeminiApiKey,
-  modeId,
-  onChangeMode,
-  modelId,
-  onChangeModel,
-  translationScope,
-  onChangeTranslationScope,
-  rangeStartInput,
-  onChangeRangeStartInput,
-  rangeEndInput,
-  onChangeRangeEndInput,
-  mergeRangeIntoExisting,
-  onChangeMergeRangeIntoExisting,
-  customPrompt,
-  onChangeCustomPrompt,
-  videoDuration,
-  isGenerating,
-  generateProgressText = null,
-  generateError,
-  onGenerateSubtitles,
   srtText,
   onChangeSrtText,
   cues,
   currentTime,
-  isTranslatingSrt,
-  onTranslateExistingSrt,
   onSeekTo,
+  isTranslatingSong,
+  translateError,
+  onClearTranslateError,
+  onTranslateVideoToBurmese,
+  onTranslateExistingCuesToBurmese,
   colorPresetId,
   onChangeColorPreset,
   brightness,
@@ -243,34 +304,23 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
   onDownloadSrt,
   onPreviewRendered,
 }) => {
-  const [editorTab, setEditorTab] = useState<'raw' | 'cues'>('raw');
-  const [apiKeyDraft, setApiKeyDraft] = useState<string>(geminiApiKey);
-  const [showApiKey, setShowApiKey] = useState<boolean>(false);
-  const [showApiKeyEditor, setShowApiKeyEditor] = useState<boolean>(!geminiApiKey);
-  const [apiKeySavedFlash, setApiKeySavedFlash] = useState<boolean>(false);
+  const [editorTab, setEditorTab] = useState<'cues' | 'translate' | 'raw'>('cues');
+  const [draftStartInput, setDraftStartInput] = useState('00:00.0');
+  const [draftEndInput, setDraftEndInput] = useState('');
+  const [draftText, setDraftText] = useState('');
+  const [draftError, setDraftError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setApiKeyDraft(geminiApiKey);
-    if (!geminiApiKey.trim()) {
-      setShowApiKeyEditor(true);
-    }
-  }, [geminiApiKey]);
+  const [songLanguage, setSongLanguage] = useState<SongLanguageMode>('auto');
+  const [translateOutputMode, setTranslateOutputMode] =
+    useState<SongTranslationOutputMode>('burmese_only');
+  const [translateStyleNote, setTranslateStyleNote] = useState('');
+  const [englishLyricsInput, setEnglishLyricsInput] = useState('');
+  const [translatedLyricsOutput, setTranslatedLyricsOutput] = useState('');
+  const [translatedSrtCandidate, setTranslatedSrtCandidate] = useState<string | null>(null);
+  const [isTranslatingLyricsText, setIsTranslatingLyricsText] = useState(false);
+  const [lyricsTextError, setLyricsTextError] = useState<string | null>(null);
+  const [copiedLyrics, setCopiedLyrics] = useState(false);
 
-  const commitApiKeySave = (raw: string) => {
-    const clean = cleanGeminiApiKey(raw);
-    setApiKeyDraft(clean);
-    onSaveGeminiApiKey(clean);
-    if (clean) {
-      setShowApiKeyEditor(false);
-      setApiKeySavedFlash(true);
-      setTimeout(() => setApiKeySavedFlash(false), 2600);
-    }
-  };
-
-  const activeModeShort =
-    SUBTITLE_MODES.find((m) => m.id === modeId)?.shortLabel ?? 'Foreign -> Burmese';
-  const activeModelLabel =
-    GEMINI_MODELS.find((m) => m.id === modelId)?.label ?? 'Gemini 3.5 Flash Lite';
   const activePresetLabel =
     COLOR_PRESETS.find((p) => p.id === colorPresetId)?.label ?? 'Original';
   const activeFontSpec =
@@ -286,8 +336,6 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
     logoConfig.position === 'custom'
       ? `${logoConfig.xPct}%,${logoConfig.yPct}%`
       : LOGO_POSITIONS.find((p) => p.id === logoConfig.position)?.labelMy ?? 'ညာအပေါ်';
-  const activeLogoAnimShort =
-    LOGO_ANIMATIONS.find((a) => a.id === logoConfig.animation)?.shortMy ?? 'လွင့်မျော';
   const activeTextLogoAnimShort =
     TEXT_LOGO_ANIMATIONS.find((a) => a.id === textLogoConfig.animationId)?.shortMy ?? 'လှိုင်းတွန့်';
   const hasActiveTextLogo =
@@ -296,11 +344,93 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
     VIDEO_ASPECT_PRESETS.find((a) => a.id === videoAspectId) ?? VIDEO_ASPECT_PRESETS[0];
   const isColorModified = brightness !== 0 || contrast !== 1 || saturation !== 1;
 
-  const handleCueTextChange = (cueIdx: number, nextText: string) => {
-    const updated = cues.map((cue, idx) =>
-      idx === cueIdx ? { ...cue, text: nextText } : cue
+  const commitCueList = (nextCues: SrtCue[]) => {
+    const sorted = [...nextCues]
+      .sort((a, b) => a.startSec - b.startSec)
+      .map((cue, idx) => {
+        const startSec = Math.max(0, cue.startSec);
+        const endSec = Math.max(startSec + 0.2, cue.endSec);
+        return {
+          ...cue,
+          index: idx + 1,
+          startSec,
+          endSec,
+          startTimestamp: formatSecondsToSrt(startSec),
+          endTimestamp: formatSecondsToSrt(endSec),
+        };
+      });
+    onChangeSrtText(serializeSrt(sorted));
+  };
+
+  const handleAddLyricCue = () => {
+    const cleanText = draftText.trim();
+    if (!cleanText) {
+      setDraftError('သီချင်းစာသား အရင်ရိုက်ထည့်ပေးပါ။');
+      return;
+    }
+
+    const parsedStart = parseFlexInputTime(draftStartInput);
+    if (parsedStart === null) {
+      setDraftError('အဝင်အချိန် (In) ပုံစံ မမှန်ပါ (ဥပမာ 00:12.5)။');
+      return;
+    }
+
+    const startSec = Math.max(0, parsedStart);
+    let endSec = startSec + 3.0;
+    const endTrimmed = draftEndInput.trim();
+    if (endTrimmed) {
+      const parsedEnd = parseFlexInputTime(endTrimmed);
+      if (parsedEnd === null) {
+        setDraftError('အထွက်အချိန် (Out) ပုံစံ မမှန်ပါ (ဥပမာ 00:16.0)။');
+        return;
+      }
+      endSec = Math.max(startSec + 0.3, parsedEnd);
+    }
+
+    const nextCue: SrtCue = {
+      index: cues.length + 1,
+      startSec,
+      endSec,
+      startTimestamp: formatSecondsToSrt(startSec),
+      endTimestamp: formatSecondsToSrt(endSec),
+      text: cleanText,
+    };
+
+    commitCueList([...cues, nextCue]);
+    setDraftText('');
+    setDraftError(null);
+    setDraftStartInput(formatTimecodeDisplay(endSec));
+    setDraftEndInput('');
+  };
+
+  const handleCueTextChange = (idx: number, nextText: string) => {
+    const nextCues = cues.map((cue, i) =>
+      i === idx ? { ...cue, text: nextText } : cue
     );
-    onChangeSrtText(serializeSrt(updated));
+    onChangeSrtText(serializeSrt(nextCues));
+  };
+
+  const handleCueTimeChange = (
+    idx: number,
+    edge: 'start' | 'end',
+    sec: number
+  ) => {
+    if (!Number.isFinite(sec)) return;
+    const nextCues = cues.map((cue, i) => {
+      if (i !== idx) return cue;
+      if (edge === 'start') {
+        const startSec = Math.max(0, sec);
+        const endSec = Math.max(startSec + 0.25, cue.endSec);
+        return { ...cue, startSec, endSec };
+      }
+      const endSec = Math.max(cue.startSec + 0.25, sec);
+      return { ...cue, endSec };
+    });
+    commitCueList(nextCues);
+  };
+
+  const handleDeleteCue = (idx: number) => {
+    commitCueList(cues.filter((_, i) => i !== idx));
   };
 
   const handleShiftTiming = (deltaSec: number) => {
@@ -310,12 +440,102 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
 
   const handleDownloadDraftSrt = () => {
     if (!srtText.trim()) return;
-    const blob = new Blob([srtText.trim() + '\n'], { type: 'text/plain;charset=utf-8' });
-    triggerBlobDownload(blob, 'subtitles.srt');
+    const blob = new Blob([srtText], { type: 'text/plain;charset=utf-8' });
+    triggerBlobDownload(blob, 'myanmar-mv-lyrics.srt');
   };
 
-  const canTranslateExisting =
-    cues.length > 0 && modeId !== 'burmese_to_burmese' && !isGenerating && !isTranslatingSrt;
+  const handleTranslatePastedLyrics = async () => {
+    const raw = englishLyricsInput.trim();
+    if (!raw) {
+      setLyricsTextError('ဘာသာပြန်ရန် English သီချင်းစာသား အရင်ထည့်ပေးပါ။');
+      return;
+    }
+
+    setLyricsTextError(null);
+    setIsTranslatingLyricsText(true);
+    try {
+      const pasteMode =
+        translateOutputMode === 'english_only' ? 'burmese_only' : translateOutputMode;
+      const parsedSrtCues = parseSrt(raw);
+      if (parsedSrtCues.length > 0) {
+        const translations = await translateSongLyricsApi({
+          lines: parsedSrtCues.map((c, idx) => ({ index: idx + 1, text: c.text })),
+          outputMode: pasteMode,
+          styleNote: translateStyleNote.trim() || undefined,
+        });
+        const nextCues = parsedSrtCues.map((cue, idx) => ({
+          ...cue,
+          text: translations[idx]?.formatted || cue.text,
+        }));
+        const nextSrt = serializeSrt(nextCues);
+        setTranslatedSrtCandidate(nextSrt);
+        setTranslatedLyricsOutput(
+          translations.map((t) => t.formatted).join('\n')
+        );
+      } else {
+        const translations = await translateSongLyricsApi({
+          rawText: raw,
+          outputMode: pasteMode,
+          styleNote: translateStyleNote.trim() || undefined,
+        });
+        const plainOutput = translations.map((t) => t.formatted).join('\n');
+        setTranslatedLyricsOutput(plainOutput);
+
+        // Build sequential In/Out cues so user can send lyrics directly to the video timeline
+        let cursorSec = 0;
+        const seqCues: SrtCue[] = translations.map((t, idx) => {
+          const startSec = cursorSec;
+          const endSec = startSec + 3.2;
+          cursorSec = endSec;
+          return {
+            index: idx + 1,
+            startSec,
+            endSec,
+            startTimestamp: formatSecondsToSrt(startSec),
+            endTimestamp: formatSecondsToSrt(endSec),
+            text: t.formatted,
+          };
+        });
+        setTranslatedSrtCandidate(seqCues.length > 0 ? serializeSrt(seqCues) : null);
+      }
+    } catch (err) {
+      setLyricsTextError(
+        err instanceof Error ? err.message : 'ဘာသာပြန်ရာတွင် အမှားဖြစ်ပွားပါသည်။'
+      );
+    } finally {
+      setIsTranslatingLyricsText(false);
+    }
+  };
+
+  const handleCopyTranslatedLyrics = async () => {
+    if (!translatedLyricsOutput.trim()) return;
+    try {
+      await navigator.clipboard.writeText(translatedLyricsOutput);
+      setCopiedLyrics(true);
+      setTimeout(() => setCopiedLyrics(false), 1800);
+    } catch {
+      // Clipboard blocked in restricted iframe
+    }
+  };
+
+  const handleApplyTranslatedLyricsToCues = () => {
+    if (!translatedSrtCandidate) return;
+    onChangeSrtText(translatedSrtCandidate);
+    setEditorTab('cues');
+  };
+
+  const handleRunVideoTranslation = async () => {
+    const effectiveOutputMode: SongTranslationOutputMode =
+      songLanguage === 'myanmar' ? 'burmese_only' : translateOutputMode;
+    const ok = await onTranslateVideoToBurmese(
+      songLanguage,
+      effectiveOutputMode,
+      translateStyleNote.trim() || undefined
+    );
+    if (ok) {
+      setEditorTab('cues');
+    }
+  };
 
   const toolDockItems: Array<{
     id: StudioToolId;
@@ -326,29 +546,20 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
     badgeDot?: boolean;
   }> = [
     {
-      id: 'ai_subtitle',
-      label: 'AI စာတန်း',
-      fullTitle: '၁။ AI စာတန်းထိုးထုတ်မယ်',
-      summary: `${activeModeShort} · ${activeModelLabel}${
-        translationScope === 'range' ? ' · Range' : ''
-      }`,
-      icon: <Sparkles className="w-5 h-5" />,
-    },
-    {
       id: 'srt_editor',
-      label: 'စာတန်းပြင်',
-      fullTitle: '၂။ စာတန်းပြင် & Sync (.srt Editor)',
+      label: 'စာတန်း/ပြန်',
+      fullTitle: '၁။ မြန်မာ & English သီချင်းစာတန်း / EN→MY ဘာသာပြန်',
       summary:
         cues.length > 0
-          ? `${cues.length} cues · Timing ညှိရန်`
-          : 'စာတန်းမရှိသေးပါ · ကိုယ်တိုင်ထည့်နိုင်သည်',
+          ? `${cues.length} ကြောင်း · မြန်မာ / English စာတန်း & အဝင်/အထွက်`
+          : 'မြန်မာ & English သီချင်းစာတန်းထိုး · အဝင်/အထွက် ထည့်ရန်',
       icon: <FileText className="w-5 h-5" />,
       badgeDot: cues.length > 0,
     },
     {
       id: 'color',
       label: 'အရောင်',
-      fullTitle: '၃။ ကာလာပြောင်း (Color Grading)',
+      fullTitle: '၂။ ကာလာပြောင်း (Color Grading)',
       summary: `${activePresetLabel}${isColorModified ? ' · Custom' : ''}`,
       icon: <Sliders className="w-5 h-5" />,
       badgeDot: colorPresetId !== 'original' || isColorModified,
@@ -356,14 +567,14 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
     {
       id: 'subtitle_style',
       label: 'ဖောင့်',
-      fullTitle: '၄။ မြန်မာဖောင့် ၁၀ မျိုး & စာတန်းဒီဇိုင်း',
+      fullTitle: '၃။ မြန်မာဖောင့် ၁၀ မျိုး & စာတန်းဒီဇိုင်း',
       summary: `${activeFontSpec.label} · ${activeColorSpec.labelMy.split(' ')[0]} · ${activeAnimLabel}`,
       icon: <Type className="w-5 h-5" />,
     },
     {
       id: 'logo',
       label: 'Logo',
-      fullTitle: '၅။ စိတ်ကြိုက် Logo / Animated စာသား Logo',
+      fullTitle: '၄။ စိတ်ကြိုက် Logo / Animated စာသား Logo',
       summary: hasActiveTextLogo
         ? `"${textLogoConfig.text.trim()}" · ${activeTextLogoAnimShort}`
         : logoMeta && logoConfig.enabled
@@ -375,7 +586,7 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
     {
       id: 'video_size',
       label: 'အချိုး',
-      fullTitle: '၆။ ဗီဒီယိုဆိုဒ် (TikTok / YouTube)',
+      fullTitle: '၅။ ဗီဒီယိုဆိုဒ် (TikTok / YouTube)',
       summary:
         videoAspectId === 'original'
           ? 'Original (မူရင်းဆိုဒ်အတိုင်း)'
@@ -492,334 +703,47 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
           </p>
           <button
             type="button"
-            onClick={() => onOpenTool('ai_subtitle')}
+            onClick={() => onOpenTool('srt_editor')}
             className="px-3 py-1.5 rounded-lg bg-blue-600/20 border border-blue-500/40 text-blue-300 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer hover:bg-blue-600/30"
           >
-            AI စာတန်းဖွင့်မည်
+            စာတန်းထည့်မည်
           </button>
         </div>
       )}
 
       {/* Single Active Tool Content Panel */}
       <div>
-        {/* TOOL 1: AI Subtitle Generator */}
-        {openToolId === 'ai_subtitle' && (
-          <div className="px-4 py-4 space-y-3 bg-[#090D16]/40">
-              {/* Gemini API Key Box (Saved locally in browser) */}
-              {geminiApiKey.trim() && !showApiKeyEditor ? (
-                <div className="px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/35 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0 text-xs text-emerald-300">
-                    <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {apiKeySavedFlash
-                        ? 'Gemini API Key သိမ်းဆည်းပြီးပါပြီ ✓'
-                        : 'Gemini API Key သိမ်းဆည်းပြီး (Browser ထဲတွင်သာ)'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setApiKeyDraft(geminiApiKey);
-                      setShowApiKeyEditor(true);
-                    }}
-                    className="px-2 py-1 rounded bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-[11px] text-zinc-200 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    ပြင်မည်
-                  </button>
-                </div>
-              ) : (
-                <div className="p-3 rounded-lg bg-[#090B0E] border border-amber-500/40 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-300">
-                      <KeyRound className="w-3.5 h-3.5" />
-                      <span>Gemini API Key (AI စာတန်းထိုးရန်)</span>
-                    </span>
-                    <a
-                      href="https://aistudio.google.com/apikey"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[11px] text-sky-400 hover:text-sky-300 underline whitespace-nowrap"
-                    >
-                      API Key အခမဲ့ယူရန် →
-                    </a>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <div className="relative flex-1 min-w-0">
-                      <input
-                        type={showApiKey ? 'text' : 'password'}
-                        value={apiKeyDraft}
-                        onChange={(e) => setApiKeyDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            commitApiKeySave(apiKeyDraft);
-                          }
-                        }}
-                        placeholder="AIza... Gemini API Key ထည့်ပါ"
-                        autoComplete="off"
-                        spellCheck={false}
-                        className="w-full h-9 pl-2.5 pr-8 rounded-md bg-zinc-900 border border-zinc-800 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500/70"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowApiKey((v) => !v)}
-                        aria-label={showApiKey ? 'Hide API Key' : 'Show API Key'}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
-                      >
-                        {showApiKey ? (
-                          <EyeOff className="w-3.5 h-3.5" />
-                        ) : (
-                          <Eye className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => commitApiKeySave(apiKeyDraft)}
-                      className="h-9 px-3 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      Save
-                    </button>
-                    {geminiApiKey.trim() && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setApiKeyDraft('');
-                          onSaveGeminiApiKey('');
-                        }}
-                        title="Clear API Key"
-                        className="h-9 px-2.5 rounded-md bg-zinc-900 border border-zinc-800 hover:border-red-800 text-zinc-400 hover:text-red-300 text-xs whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        ဖျက်
-                      </button>
-                    )}
-                  </div>
-                  {apiKeyDraft.trim() && !cleanGeminiApiKey(apiKeyDraft).startsWith('AIza') && (
-                    <p className="text-[11px] text-amber-300 leading-relaxed">
-                      Google AI Studio Gemini API Key များသည် ပုံမှန်အားဖြင့် <span className="font-mono">AIza</span> ဖြင့် စတင်ပါသည်။
-                    </p>
-                  )}
-                  <p className="text-[11px] text-zinc-400 leading-relaxed">
-                    API Key ကို သင့် Browser/ဖုန်းထဲတွင်သာ သိမ်းဆည်းထားပြီး Google Gemini REST API သို့ တိုက်ရိုက်ချိတ်ဆက်အလုပ်လုပ်ပါသည် (Backend Server မလိုပါ)။
-                  </p>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 gap-2.5">
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-zinc-400">ဘာသာစကား Mode</span>
-                  <select
-                    value={modeId}
-                    onChange={(e) => onChangeMode(e.target.value as SubtitleModeId)}
-                    className="h-10 px-3 rounded-lg bg-[#090B0E] border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-amber-500/70"
-                  >
-                    {SUBTITLE_MODES.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.labelMy}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-zinc-400">Gemini Model</span>
-                  <select
-                    value={modelId}
-                    onChange={(e) => onChangeModel(e.target.value as GeminiModelId)}
-                    className="h-10 px-3 rounded-lg bg-[#090B0E] border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-amber-500/70"
-                  >
-                    {GEMINI_MODELS.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label} ({m.note})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              {/* Scope Toggle */}
-              <div className="space-y-2 pt-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs text-zinc-400">
-                    <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>ဘာသာပြန်မည့် အပိုင်း</span>
-                  </div>
-                  <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#090B0E] border border-zinc-800">
-                    <button
-                      type="button"
-                      onClick={() => onChangeTranslationScope('full')}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                        translationScope === 'full'
-                          ? 'bg-zinc-800 text-zinc-100'
-                          : 'text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      တစ်ခုလုံး (Full)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onChangeTranslationScope('range')}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                        translationScope === 'range'
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                          : 'text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      စိတ်ကြိုက် (Range)
-                    </button>
-                  </div>
-                </div>
-
-                {translationScope === 'range' && (
-                  <div className="p-2.5 rounded-lg bg-[#090B0E] border border-zinc-800/90 space-y-2.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div className="flex flex-col gap-1">
-                        <span className="text-[11px] text-zinc-400">စမည့်အချိန်</span>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            value={rangeStartInput}
-                            onChange={(e) => onChangeRangeStartInput(e.target.value)}
-                            placeholder="00:00"
-                            className="flex-1 min-w-0 h-8 px-2.5 rounded-md bg-zinc-900 border border-zinc-800 font-mono text-xs text-zinc-100 focus:outline-none focus:border-amber-500/70"
-                          />
-                          <button
-                            type="button"
-                            disabled={!hasVideo}
-                            onClick={() => onChangeRangeStartInput(formatSecondsToClock(currentTime))}
-                            className="h-8 px-2 rounded-md bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-[11px] text-zinc-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
-                          >
-                            Player မှယူ
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col gap-1">
-                        <span className="text-[11px] text-zinc-400">
-                          ဆုံးမည့်အချိန်{videoDuration > 0 ? ` · Max ${formatSecondsToClock(videoDuration)}` : ''}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            value={rangeEndInput}
-                            onChange={(e) => onChangeRangeEndInput(e.target.value)}
-                            placeholder={videoDuration > 0 ? formatSecondsToClock(videoDuration) : '02:00'}
-                            className="flex-1 min-w-0 h-8 px-2.5 rounded-md bg-zinc-900 border border-zinc-800 font-mono text-xs text-zinc-100 focus:outline-none focus:border-amber-500/70"
-                          />
-                          <button
-                            type="button"
-                            disabled={!hasVideo}
-                            onClick={() => onChangeRangeEndInput(formatSecondsToClock(currentTime))}
-                            className="h-8 px-2 rounded-md bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-[11px] text-zinc-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
-                          >
-                            Player မှယူ
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={mergeRangeIntoExisting}
-                        onChange={(e) => onChangeMergeRangeIntoExisting(e.target.checked)}
-                        className="rounded border-zinc-700 bg-zinc-900 accent-amber-500"
-                      />
-                      <span>ရှိပြီးသား .srt ထဲသို့ ပေါင်းထည့်မည်</span>
-                    </label>
-                  </div>
-                )}
-
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-medium text-zinc-400">
-                    စိတ်ကြိုက် ဘာသာပြန် ညွှန်ကြားချက် (Optional)
-                  </span>
-                  <input
-                    type="text"
-                    value={customPrompt}
-                    onChange={(e) => onChangeCustomPrompt(e.target.value)}
-                    placeholder={
-                      modeId === 'burmese_to_burmese'
-                        ? 'ဥပမာ- သီချင်းနာမည် / အဆိုတော်နာမည် ထည့်ပေးပါက စာသားပိုတိကျပါသည်'
-                        : 'ဥပမာ- ကဗျာဆန်ဆန် / လူငယ်စကား / ကိုရီးယားသီချင်း မြန်မာပြန်ပါ'
-                    }
-                    className="h-9 px-3 rounded-lg bg-[#090B0E] border border-zinc-800 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500/70"
-                  />
-                </label>
-              </div>
-
-              {generateError && (
-                <div className="px-3 py-2 rounded-lg bg-red-950/50 border border-red-900/70 text-xs text-red-300 space-y-1.5">
-                  <p>{generateError}</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      href={CREATOR_FACEBOOK_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline text-sky-300 hover:text-sky-200"
-                    >
-                      အဆင်မပြေမှုကို Facebook မှ ဆက်သွယ်ပြောပြရန်
-                    </a>
-                  </div>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  const cleanDraft = cleanGeminiApiKey(apiKeyDraft);
-                  if (cleanDraft && cleanDraft !== cleanGeminiApiKey(geminiApiKey)) {
-                    commitApiKeySave(cleanDraft);
-                  }
-                  onGenerateSubtitles();
-                }}
-                disabled={isGenerating || isTranslatingSrt}
-                className={`w-full h-10 px-4 rounded-lg font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                  hasVideo || hasLocalVideo
-                    ? 'bg-amber-500 hover:bg-amber-400 text-zinc-950'
-                    : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300'
-                }`}
-              >
-                {isGenerating ? (
-                  <>
-                    <span className="w-3.5 h-3.5 rounded-full border-2 border-zinc-950 border-t-transparent animate-spin shrink-0" />
-                    <span className="truncate">
-                      {generateProgressText ||
-                        (translationScope === 'range'
-                          ? 'ရွေးချယ်ထားသောအပိုင်း ဘာသာပြန်နေသည်...'
-                          : 'ဗီဒီယိုတစ်ခုလုံး ဘာသာပြန်နေသည်...')}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>၁။ AI နဲ့ စာတန်းထိုးထုတ်မယ်</span>
-                  </>
-                )}
-              </button>
-
-              {cues.length > 0 && !isGenerating && (
-                <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-                  <span className="text-emerald-400 font-mono tabular-nums">
-                    {cues.length} cues အသင့်ရှိပါသည်
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onOpenTool('srt_editor')}
-                    className="text-amber-400 hover:text-amber-300 font-medium cursor-pointer whitespace-nowrap"
-                  >
-                    .srt ဖွင့်ပြင်မည် →
-                  </button>
-                </div>
-              )}
-          </div>
-        )}
-
-        {/* TOOL 2: SRT Editor & Sync */}
+        {/* TOOL 1: Song Lyrics In/Out, SRT Editor & EN->MY Translation */}
         {openToolId === 'srt_editor' && (
           <div className="px-4 py-4 space-y-3 bg-[#090D16]/40">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center p-0.5 rounded-md bg-[#090B0E] border border-zinc-800">
+                  <button
+                    type="button"
+                    onClick={() => setEditorTab('cues')}
+                    className={`px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      editorTab === 'cues'
+                        ? 'bg-zinc-800 text-zinc-100'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    အဝင်/အထွက် ({cues.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearTranslateError();
+                      setEditorTab('translate');
+                    }}
+                    className={`px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
+                      editorTab === 'translate'
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Languages className="w-3 h-3" />
+                    <span>Auto စာတန်း / EN→MY</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setEditorTab('raw')}
@@ -831,17 +755,6 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
                   >
                     Raw .srt
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditorTab('cues')}
-                    className={`px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      editorTab === 'cues'
-                        ? 'bg-zinc-800 text-zinc-100'
-                        : 'text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    Cue List ({cues.length})
-                  </button>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -850,7 +763,7 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
                       <button
                         type="button"
                         onClick={() => handleShiftTiming(-0.5)}
-                        title="Shift subtitles 0.5s earlier"
+                        title="စာတန်းအားလုံး 0.5s ရှေ့တိုးမည်"
                         className="px-2 py-1 text-xs font-mono tabular-nums text-zinc-300 hover:text-white hover:bg-zinc-800 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
                         -0.5s
@@ -858,7 +771,7 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
                       <button
                         type="button"
                         onClick={() => handleShiftTiming(0.5)}
-                        title="Shift subtitles 0.5s later"
+                        title="စာတန်းအားလုံး 0.5s နောက်ဆုတ်မည်"
                         className="px-2 py-1 text-xs font-mono tabular-nums text-zinc-300 hover:text-white hover:bg-zinc-800 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
                         +0.5s
@@ -880,7 +793,7 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
                     <button
                       type="button"
                       onClick={() => onChangeSrtText('')}
-                      title="Clear subtitles"
+                      title="စာတန်းအားလုံး ဖျက်မည်"
                       className="inline-flex items-center px-2 py-1 text-xs rounded-md bg-[#090B0E] border border-zinc-800 text-zinc-400 hover:text-red-300 hover:border-red-900/60 cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -889,91 +802,484 @@ export const StudioToolDeck: React.FC<StudioToolDeckProps> = ({
                 </div>
               </div>
 
-              {cues.length > 0 && modeId !== 'burmese_to_burmese' && (
-                <button
-                  type="button"
-                  disabled={!canTranslateExisting}
-                  onClick={() => {
-                    const cleanDraft = cleanGeminiApiKey(apiKeyDraft);
-                    if (cleanDraft && cleanDraft !== cleanGeminiApiKey(geminiApiKey)) {
-                      commitApiKeySave(cleanDraft);
-                    }
-                    onTranslateExistingSrt();
-                  }}
-                  className="w-full h-9 px-3 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  <Languages className="w-3.5 h-3.5" />
-                  <span>
-                    {isTranslatingSrt
-                      ? 'ဘာသာပြန်နေသည်...'
-                      : modeId === 'burmese_to_english'
-                      ? 'လက်ရှိ .srt ကို English ပြန်မည်'
-                      : 'လက်ရှိ .srt ကို မြန်မာပြန်မည်'}
-                  </span>
-                </button>
-              )}
+              {editorTab === 'translate' ? (
+                <div className="space-y-3">
+                  {/* Song Language & Subtitle Mode Selector */}
+                  <div className="p-3 rounded-xl bg-[#090B0E] border border-zinc-800 space-y-2.5">
+                    <div className="space-y-1.5">
+                      <span className="text-xs font-medium text-zinc-300 block">
+                        သီချင်းဘာသာစကား ရွေးချယ်ရန်
+                      </span>
+                      <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-zinc-900 border border-zinc-800">
+                        <button
+                          type="button"
+                          onClick={() => setSongLanguage('auto')}
+                          className={`px-1.5 py-1.5 text-[10.5px] sm:text-[11px] font-medium rounded-md transition-colors cursor-pointer leading-tight text-center ${
+                            songLanguage === 'auto'
+                              ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40'
+                              : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          အလိုအလျောက်
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSongLanguage('myanmar')}
+                          className={`px-1.5 py-1.5 text-[10.5px] sm:text-[11px] font-medium rounded-md transition-colors cursor-pointer leading-tight text-center ${
+                            songLanguage === 'myanmar'
+                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                              : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          မြန်မာသီချင်း
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSongLanguage('english')}
+                          className={`px-1.5 py-1.5 text-[10.5px] sm:text-[11px] font-medium rounded-md transition-colors cursor-pointer leading-tight text-center ${
+                            songLanguage === 'english'
+                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                              : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          English သီချင်း
+                        </button>
+                      </div>
+                    </div>
 
-              {generateError && (
-                <div className="px-3 py-2 rounded-lg bg-red-950/50 border border-red-900/70 text-xs text-red-300 space-y-1.5">
-                  <p>{generateError}</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      href={CREATOR_FACEBOOK_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline text-sky-300 hover:text-sky-200"
+                    {songLanguage === 'myanmar' ? (
+                      <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-md px-2.5 py-1.5">
+                        မြန်မာသီချင်းအတွက် မြန်မာ Unicode စာတန်းများကို အဝင်/အထွက် အချိန်နှင့်တကွ ထုတ်ပေးပါမည်။
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <span className="text-xs font-medium text-zinc-300 block">
+                          English သီချင်း စာတန်းထုတ်ပုံစံ
+                        </span>
+                        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-zinc-900 border border-zinc-800">
+                          <button
+                            type="button"
+                            onClick={() => setTranslateOutputMode('burmese_only')}
+                            className={`px-1.5 py-1.5 text-[10.5px] sm:text-[11px] font-medium rounded-md transition-colors cursor-pointer leading-tight text-center ${
+                              translateOutputMode === 'burmese_only'
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                : 'text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            မြန်မာဘာသာပြန်
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTranslateOutputMode('english_only')}
+                            className={`px-1.5 py-1.5 text-[10.5px] sm:text-[11px] font-medium rounded-md transition-colors cursor-pointer leading-tight text-center ${
+                              translateOutputMode === 'english_only'
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                : 'text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            English စာတန်း
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTranslateOutputMode('dual')}
+                            className={`px-1.5 py-1.5 text-[10.5px] sm:text-[11px] font-medium rounded-md transition-colors cursor-pointer leading-tight text-center ${
+                              translateOutputMode === 'dual'
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                : 'text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            EN + မြန်မာ
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <input
+                      type="text"
+                      value={translateStyleNote}
+                      onChange={(e) => setTranslateStyleNote(e.target.value)}
+                      placeholder="မှတ်ချက်/စတိုင် (Optional: ဥပမာ- အဆိုတော်နာမည် / ကဗျာဆန်ဆန်)"
+                      className="w-full h-8 px-2.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500/70"
+                    />
+                  </div>
+
+                  {/* Option 1: Auto Subtitles from Loaded Myanmar or English Song Video/Audio */}
+                  <div className="p-3 rounded-xl bg-[#090B0E] border border-amber-500/30 space-y-2">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-semibold text-amber-300">
+                        ၁။ တင်ထားသော Video/Audio မှ သီချင်းစာတန်း ထုတ်မည် (MY / EN)
+                      </p>
+                      <p className="text-[11px] text-zinc-400 leading-relaxed">
+                        မြန်မာသီချင်းကို မြန်မာစာတန်းအဖြစ် လည်းကောင်း၊ English သီချင်းကို English စာတန်း သို့မဟုတ် မြန်မာဘာသာပြန်အဖြစ် လည်းကောင်း အဝင်/အထွက် အချိန်များနှင့်တကွ ထုတ်ပေးပါသည်။
+                      </p>
+                    </div>
+
+                    {translateError && (
+                      <div className="px-2.5 py-2 rounded-lg bg-red-950/50 border border-red-900/70 text-[11px] text-red-300">
+                        {translateError}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={isTranslatingSong || (!hasVideo && !hasLocalVideo)}
+                      onClick={handleRunVideoTranslation}
+                      className="w-full min-h-[38px] py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed leading-snug text-center"
                     >
-                      အဆင်မပြေမှုကို Facebook မှ ဆက်သွယ်ပြောပြရန်
-                    </a>
+                      {isTranslatingSong ? (
+                        <>
+                          <span className="w-3.5 h-3.5 rounded-full border-2 border-zinc-950 border-t-transparent animate-spin shrink-0" />
+                          <span>
+                            {songLanguage === 'myanmar'
+                              ? 'မြန်မာသီချင်း နားထောင်ပြီး စာတန်းထုတ်နေသည်...'
+                              : songLanguage === 'english' && translateOutputMode === 'english_only'
+                              ? 'English သီချင်း နားထောင်ပြီး စာတန်းထုတ်နေသည်...'
+                              : 'သီချင်းနားထောင်ပြီး စာတန်းထုတ်နေသည်...'}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>
+                            {!(hasVideo || hasLocalVideo)
+                              ? 'Video ဖိုင် အရင်ထည့်ပေးပါ'
+                              : songLanguage === 'myanmar'
+                              ? 'Video မှ မြန်မာသီချင်း စာတန်းထုတ်မည်'
+                              : songLanguage === 'english'
+                              ? translateOutputMode === 'english_only'
+                                ? 'Video မှ English သီချင်း စာတန်းထုတ်မည်'
+                                : 'Video မှ English သီချင်း ဘာသာပြန်စာတန်းထုတ်မည်'
+                              : 'Video မှ သီချင်းစာတန်း အလိုအလျောက်ထုတ်မည်'}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Option 2: Paste English Lyrics or SRT and Translate Accurately */}
+                  <div className="p-3 rounded-xl bg-[#090B0E] border border-blue-500/30 space-y-2.5">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-semibold text-blue-300">
+                        ၂။ English သီချင်းစာသား (Lyrics) ထည့်၍ မြန်မာဘာသာပြန်မည်
+                      </p>
+                      <p className="text-[11px] text-zinc-400">
+                        English သီချင်းစာသား (သို့) English .srt ကို ကူးထည့်ပြီး တိကျစွာ ဘာသာပြန်နိုင်ပါသည်။
+                      </p>
+                    </div>
+
+                    <textarea
+                      rows={5}
+                      value={englishLyricsInput}
+                      onChange={(e) => {
+                        setEnglishLyricsInput(e.target.value);
+                        if (lyricsTextError) setLyricsTextError(null);
+                      }}
+                      placeholder={`I've been waiting for you all night\nUnderneath the city lights...`}
+                      className="w-full rounded-lg bg-zinc-900/90 border border-zinc-800 px-3 py-2 text-xs sm:text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500/70 resize-y leading-snug"
+                    />
+
+                    {lyricsTextError && (
+                      <p className="text-[11px] text-red-300">{lyricsTextError}</p>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={isTranslatingLyricsText || !englishLyricsInput.trim()}
+                      onClick={handleTranslatePastedLyrics}
+                      className="w-full h-9 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      {isTranslatingLyricsText ? (
+                        <>
+                          <span className="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin shrink-0" />
+                          <span>မြန်မာဘာသာ တိတိကျကျ ပြန်နေသည်...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Languages className="w-3.5 h-3.5" />
+                          <span>မြန်မာဘာသာ တိတိကျကျ ပြန်မည်</span>
+                        </>
+                      )}
+                    </button>
+
+                    {translatedLyricsOutput && (
+                      <div className="pt-2 border-t border-zinc-800/80 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-emerald-400">
+                            မြန်မာဘာသာပြန် ရလဒ်
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleCopyTranslatedLyrics}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-[11px] text-zinc-300 hover:text-white cursor-pointer"
+                          >
+                            {copiedLyrics ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-400" />
+                                <span className="text-emerald-300">Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        <textarea
+                          rows={5}
+                          value={translatedLyricsOutput}
+                          onChange={(e) => setTranslatedLyricsOutput(e.target.value)}
+                          className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs sm:text-sm text-zinc-100 focus:outline-none focus:border-emerald-500/60 resize-y leading-relaxed"
+                        />
+
+                        {translatedSrtCandidate && (
+                          <button
+                            type="button"
+                            onClick={handleApplyTranslatedLyricsToCues}
+                            className="w-full h-9 px-3 rounded-lg bg-emerald-500/20 border border-emerald-500/45 hover:bg-emerald-500/30 text-emerald-200 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>စာတန်း (အဝင်/အထွက်) ထဲသို့ ထည့်မည်</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
-              )}
-
-              {editorTab === 'raw' ? (
+              ) : editorTab === 'raw' ? (
                 <textarea
                   value={srtText}
                   onChange={(e) => onChangeSrtText(e.target.value)}
                   rows={8}
                   spellCheck={false}
-                  placeholder={`1\n00:00:01,000 --> 00:00:04,500\nဒီနေရာမှာ စာတန်းပေါ်လာပါမယ်...`}
+                  placeholder={`1\n00:00:01,000 --> 00:00:04,500\nဒီနေရာမှာ သီချင်းစာတန်း ပေါ်လာပါမယ်...`}
                   className="w-full rounded-lg bg-[#090B0E] border border-zinc-800 p-3 text-xs sm:text-sm leading-relaxed text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/70 font-sans resize-y"
                 />
-              ) : cues.length === 0 ? (
-                <div className="py-8 text-center space-y-1.5 border border-dashed border-zinc-800 rounded-lg bg-[#090B0E]">
-                  <p className="text-xs text-zinc-300">စာတန်းမရှိသေးပါ</p>
-                  <p className="text-[11px] text-zinc-500">
-                    AI နဲ့ စာတန်းထုတ်ပါ သို့မဟုတ် Raw .srt တွင် စာတန်းများ ထည့်သွင်းပါ။
-                  </p>
-                </div>
               ) : (
-                <div className="max-h-64 overflow-y-auto divide-y divide-zinc-800/70 border border-zinc-800 rounded-lg bg-[#090B0E]">
-                  {cues.map((cue, idx) => {
-                    const isActive =
-                      currentTime >= cue.startSec && currentTime <= cue.endSec;
-                    return (
-                      <div
-                        key={`${cue.index}-${cue.startTimestamp}-${idx}`}
-                        className={`flex items-start gap-2.5 p-2.5 transition-colors ${
-                          isActive ? 'bg-amber-500/10' : 'hover:bg-zinc-900/60'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onSeekTo(cue.startSec)}
-                          className="shrink-0 text-left font-mono text-[11px] tabular-nums px-2 py-1 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 hover:border-amber-500/60 hover:text-amber-300 cursor-pointer"
-                          title="Jump to timestamp"
-                        >
-                          {cue.startTimestamp.slice(0, 8)}
-                        </button>
-                        <textarea
-                          rows={cue.text.includes('\n') ? 2 : 1}
-                          value={cue.text}
-                          onChange={(e) => handleCueTextChange(idx, e.target.value)}
-                          className="flex-1 bg-transparent text-xs sm:text-sm text-zinc-100 focus:outline-none resize-none leading-snug"
-                        />
+                <div className="space-y-3">
+                  {cues.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={isTranslatingSong}
+                      onClick={() =>
+                        onTranslateExistingCuesToBurmese(
+                          translateOutputMode === 'english_only'
+                            ? 'burmese_only'
+                            : translateOutputMode,
+                          translateStyleNote.trim() || undefined
+                        )
+                      }
+                      className="w-full h-9 px-3 rounded-lg bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-amber-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <Languages className="w-3.5 h-3.5" />
+                      <span>
+                        {isTranslatingSong
+                          ? 'မြန်မာဘာသာ တိတိကျကျ ပြန်နေသည်...'
+                          : 'လက်ရှိစာတန်းများကို EN → မြန်မာ ဘာသာပြန်မည်'}
+                      </span>
+                    </button>
+                  )}
+
+                  {translateError && (
+                    <div className="px-3 py-2 rounded-lg bg-red-950/50 border border-red-900/70 text-xs text-red-300">
+                      {translateError}
+                    </div>
+                  )}
+
+                  {/* New Song Lyric In/Out Composer */}
+                  <div className="p-3 rounded-xl bg-[#090B0E] border border-blue-500/30 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-blue-300">
+                        သီချင်းစာသား &amp; အဝင်/အထွက် အသစ်ထည့်ရန်
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                        Player: {formatTimecodeDisplay(currentTime)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-zinc-400">အဝင်အချိန် (In)</span>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={draftStartInput}
+                            onChange={(e) => setDraftStartInput(e.target.value)}
+                            placeholder="00:00.0"
+                            className="flex-1 min-w-0 h-8 px-2.5 rounded-md bg-zinc-900 border border-zinc-800 font-mono text-xs tabular-nums text-zinc-100 focus:outline-none focus:border-amber-500/70"
+                          />
+                          <button
+                            type="button"
+                            disabled={!hasVideo}
+                            onClick={() => setDraftStartInput(formatTimecodeDisplay(currentTime))}
+                            title="လက်ရှိ Video Player အချိန်ကို အဝင်အဖြစ် ယူမည်"
+                            className="h-8 px-2 rounded-md bg-zinc-900 border border-zinc-800 hover:border-blue-500/60 text-[11px] text-blue-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
+                          >
+                            Player မှယူ
+                          </button>
+                        </div>
                       </div>
-                    );
-                  })}
+
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-zinc-400">အထွက်အချိန် (Out)</span>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={draftEndInput}
+                            onChange={(e) => setDraftEndInput(e.target.value)}
+                            placeholder="အလိုအလျောက် (+3s)"
+                            className="flex-1 min-w-0 h-8 px-2.5 rounded-md bg-zinc-900 border border-zinc-800 font-mono text-xs tabular-nums text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/70"
+                          />
+                          <button
+                            type="button"
+                            disabled={!hasVideo}
+                            onClick={() => setDraftEndInput(formatTimecodeDisplay(currentTime))}
+                            title="လက်ရှိ Video Player အချိန်ကို အထွက်အဖြစ် ယူမည်"
+                            className="h-8 px-2 rounded-md bg-zinc-900 border border-zinc-800 hover:border-blue-500/60 text-[11px] text-blue-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
+                          >
+                            Player မှယူ
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <textarea
+                      rows={2}
+                      value={draftText}
+                      onChange={(e) => {
+                        setDraftText(e.target.value);
+                        if (draftError) setDraftError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddLyricCue();
+                        }
+                      }}
+                      placeholder="သီချင်းစာသားကို ဒီနေရာမှာ ရိုက်ထည့်ပါ..."
+                      className="w-full rounded-lg bg-zinc-900/90 border border-zinc-800 px-3 py-2 text-xs sm:text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500/70 resize-none leading-snug"
+                    />
+
+                    {draftError && (
+                      <p className="text-[11px] text-red-300">{draftError}</p>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleAddLyricCue}
+                      className="w-full h-9 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>စာတန်းထည့်မည်</span>
+                    </button>
+                  </div>
+
+                  {/* Per-Line Lyric In/Out List */}
+                  {cues.length === 0 ? (
+                    <div className="py-6 text-center space-y-1 border border-dashed border-zinc-800 rounded-lg bg-[#090B0E]">
+                      <p className="text-xs text-zinc-300">သီချင်းစာတန်း မရှိသေးပါ</p>
+                      <p className="text-[11px] text-zinc-500 px-3">
+                        အပေါ်က အကွက်တွင် အဝင်/အထွက် အချိန်နှင့် သီချင်းစာသား ထည့်သွင်းနိုင်ပါသည်။
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="max-h-72 overflow-y-auto space-y-2 pr-0.5">
+                      {cues.map((cue, idx) => {
+                        const isActive =
+                          currentTime >= cue.startSec && currentTime <= cue.endSec;
+                        return (
+                          <div
+                            key={`${cue.index}-${cue.startTimestamp}-${idx}`}
+                            className={`p-2.5 rounded-lg border space-y-2 transition-colors ${
+                              isActive
+                                ? 'bg-amber-500/10 border-amber-500/60'
+                                : 'bg-[#090B0E] border-zinc-800/90 hover:border-zinc-700'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-mono text-[11px] font-semibold text-zinc-400">
+                                  #{idx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => onSeekTo(cue.startSec)}
+                                  title="ဤစာတန်းနေရာသို့ Video ဖွင့်ကြည့်မည်"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 hover:border-amber-500/60 text-[11px] font-mono tabular-nums text-zinc-300 hover:text-amber-300 cursor-pointer"
+                                >
+                                  <Play className="w-2.5 h-2.5" />
+                                  <span>{formatTimecodeDisplay(cue.startSec)}</span>
+                                </button>
+                                {isActive && (
+                                  <span className="text-[10px] font-medium text-amber-300">
+                                    ပေါ်နေသည်
+                                  </span>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCue(idx)}
+                                title="ဤစာကြောင်းကို ဖျက်မည်"
+                                aria-label={`Delete line ${idx + 1}`}
+                                className="p-1 rounded text-zinc-500 hover:text-red-300 hover:bg-zinc-900 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[10px] text-zinc-400">အဝင် (In)</span>
+                                  <button
+                                    type="button"
+                                    disabled={!hasVideo}
+                                    onClick={() => handleCueTimeChange(idx, 'start', currentTime)}
+                                    className="text-[10px] text-blue-300 hover:text-blue-200 cursor-pointer disabled:opacity-40"
+                                  >
+                                    Player
+                                  </button>
+                                </div>
+                                <TimecodeSlotInput
+                                  seconds={cue.startSec}
+                                  ariaLabel={`Line ${idx + 1} start time`}
+                                  onCommit={(sec) => handleCueTimeChange(idx, 'start', sec)}
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[10px] text-zinc-400">အထွက် (Out)</span>
+                                  <button
+                                    type="button"
+                                    disabled={!hasVideo}
+                                    onClick={() => handleCueTimeChange(idx, 'end', currentTime)}
+                                    className="text-[10px] text-blue-300 hover:text-blue-200 cursor-pointer disabled:opacity-40"
+                                  >
+                                    Player
+                                  </button>
+                                </div>
+                                <TimecodeSlotInput
+                                  seconds={cue.endSec}
+                                  ariaLabel={`Line ${idx + 1} end time`}
+                                  onCommit={(sec) => handleCueTimeChange(idx, 'end', sec)}
+                                />
+                              </div>
+                            </div>
+
+                            <CueTextSlotInput
+                              value={cue.text}
+                              onChangeText={(nextText) => handleCueTextChange(idx, nextText)}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

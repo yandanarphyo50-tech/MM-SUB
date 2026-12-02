@@ -70,71 +70,6 @@ export const COLOR_PRESETS: ColorPresetOption[] = [
   },
 ];
 
-export type SubtitleModeId =
-  | 'burmese_to_burmese'
-  | 'english_to_burmese'
-  | 'dual'
-  | 'burmese_to_english';
-
-export interface SubtitleModeOption {
-  id: SubtitleModeId;
-  labelMy: string;
-  shortLabel: string;
-}
-
-export const SUBTITLE_MODES: SubtitleModeOption[] = [
-  {
-    id: 'english_to_burmese',
-    labelMy: 'နိုင်ငံခြားသီချင်း (EN/Other) -> မြန်မာဘာသာပြန်',
-    shortLabel: 'Foreign -> Burmese',
-  },
-  {
-    id: 'dual',
-    labelMy: 'မူရင်း + မြန်မာ နှစ်ထပ်စာတန်း (Dual)',
-    shortLabel: 'Dual (Original + MY)',
-  },
-  {
-    id: 'burmese_to_burmese',
-    labelMy: 'မြန်မာသီချင်း -> မြန်မာစာတန်းထိုး',
-    shortLabel: 'Burmese Lyrics',
-  },
-  {
-    id: 'burmese_to_english',
-    labelMy: 'မြန်မာသီချင်း -> English ဘာသာပြန်',
-    shortLabel: 'Burmese -> English',
-  },
-];
-
-export type GeminiModelId =
-  | 'gemini-3.5-flash-lite'
-  | 'gemini-2.5-flash'
-  | 'gemini-2.5-pro'
-  | 'gemini-4-hydrogen'
-  | 'gemini-3.1-flash-lite';
-
-export interface GeminiModelOption {
-  id: GeminiModelId;
-  label: string;
-  note: string;
-}
-
-export const GEMINI_MODELS: GeminiModelOption[] = [
-  {
-    id: 'gemini-3.5-flash-lite',
-    label: 'Gemini 3.5 Flash Lite',
-    note: 'Fast & Latest · Recommended',
-  },
-  {
-    id: 'gemini-2.5-flash',
-    label: 'Gemini 2.5 Flash',
-    note: 'Standard Alternative',
-  },
-  {
-    id: 'gemini-2.5-pro',
-    label: 'Gemini 2.5 Pro',
-    note: 'Deep Reasoning & Lyrics',
-  },
-];
 
 export type SubtitleColorId =
   | 'rainbow'
@@ -628,7 +563,6 @@ export const MYANMAR_FONTS: MyanmarFontOption[] = [
 ];
 
 export type StudioToolId =
-  | 'ai_subtitle'
   | 'srt_editor'
   | 'color'
   | 'subtitle_style'
@@ -638,44 +572,6 @@ export type StudioToolId =
 
 export const APP_BRAND_LOGO_URL =
   '/assets/aistudio/Black_Yellow_Icon_Modern_Brand_Music_Logo_20261126_144416_0000_56d8a259.png';
-
-export type DownloadQualityId = 'best' | '1080' | '720' | '480' | 'audio_mp3';
-
-export const DOWNLOAD_QUALITY_OPTIONS: Array<{
-  id: DownloadQualityId;
-  label: string;
-  labelMy: string;
-}> = [
-  { id: 'best', label: 'Best HD', labelMy: 'အကြည်ဆုံး (HD)' },
-  { id: '1080', label: '1080p', labelMy: '1080p Full HD' },
-  { id: '720', label: '720p', labelMy: '720p HD' },
-  { id: '480', label: '480p', labelMy: '480p ဖိုင်သေး' },
-  { id: 'audio_mp3', label: 'MP3', labelMy: 'MP3 အသံသီးသန့်' },
-];
-
-export interface InspectedVideoLinkInfo {
-  url: string;
-  title: string;
-  platform: string;
-  durationSec?: number;
-  thumbnailUrl?: string;
-  uploader?: string;
-  isDirectFile?: boolean;
-}
-
-export interface DownloadedVideoItem {
-  downloadId: string;
-  sourceUrl: string;
-  title: string;
-  platform: string;
-  durationSec?: number;
-  filename: string;
-  sizeBytes: number;
-  mimeType: string;
-  downloadUrl: string;
-  isAudioOnly: boolean;
-  createdAt: number;
-}
 
 export interface StudioVideoMeta {
   videoId: string;

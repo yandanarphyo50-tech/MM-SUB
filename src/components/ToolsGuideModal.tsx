@@ -1,19 +1,17 @@
 import React from 'react';
 import {
   Clapperboard,
-  Download,
   FileText,
   HelpCircle,
   ImagePlus,
   Maximize2,
   Sliders,
-  Sparkles,
   Type,
   X,
 } from 'lucide-react';
 import type { StudioToolId } from '../lib/studioTypes';
 
-export type GuideToolTargetId = StudioToolId | 'video_downloader';
+export type GuideToolTargetId = StudioToolId;
 
 interface ToolsGuideModalProps {
   isOpen: boolean;
@@ -28,46 +26,34 @@ const TOOL_ITEMS: Array<{
   icon: React.ReactNode;
 }> = [
   {
-    id: 'ai_subtitle',
-    title: '၁။ AI စာတန်းထိုးထုတ်မယ် (AI Subtitle & Translation)',
-    desc: 'သီချင်း/ဗီဒီယိုထဲမှ အသံကို နားထောင်ပြီး မြန်မာဘာသာပြန်၊ မူရင်း+မြန်မာ နှစ်ထပ် (Dual)၊ မြန်မာသီချင်း စာသားဖော်ထုတ်မှု နှင့် English ဘာသာပြန်တို့ကို တစ်ချက်တည်း ထုတ်ပေးပါသည်။ သီချင်းအပိုင်းခွဲ (Range) ဖြင့်လည်း ထုတ်နိုင်ပါသည်။',
-    icon: <Sparkles className="w-4 h-4 text-amber-400" />,
-  },
-  {
     id: 'srt_editor',
-    title: '၂။ စာတန်းပြင် & Sync (.srt Editor)',
-    desc: 'ထွက်လာသော စာတန်းများ၏ စာလုံးပေါင်း ပြင်ဆင်ခြင်း၊ စာတန်းအချိန် (-0.5s / +0.5s) ရှေ့နောက်တိုးဆုတ်ခြင်း၊ မြန်မာပြန်ပြောင်းခြင်းနှင့် .srt ဖိုင်သီးသန့် Save ယူခြင်းတို့ ပြုလုပ်နိုင်ပါသည်။',
+    title: '၁။ မြန်မာ & English သီချင်းစာတန်းထိုး / EN→MY ဘာသာပြန်',
+    desc: 'မြန်မာသီချင်း Video/Audio မှ မြန်မာစာတန်းထုတ်ခြင်း၊ English သီချင်းကို English စာတန်း သို့မဟုတ် မြန်မာဘာသာပြန် (မြန်မာသီးသန့် / နှစ်ထပ်) ထုတ်ခြင်းနှင့် စာသားတစ်ကြောင်းချင်းစီ၏ အဝင် (In) / အထွက် (Out) အချိန်များကို စိတ်ကြိုက် ချိန်ညှိနိုင်ပါသည်။',
     icon: <FileText className="w-4 h-4 text-sky-400" />,
   },
   {
     id: 'color',
-    title: '၃။ ကာလာပြောင်း (Color Grading)',
+    title: '၂။ ကာလာပြောင်း (Color Grading)',
     desc: 'Cinematic Teal & Orange၊ Warm Sunset၊ Moody Aesthetic၊ Vibrant Pop၊ Vintage Film နှင့် Black & White Preset များအပြင် Brightness, Contrast, Saturation တို့ကို စိတ်ကြိုက် ချိန်ညှိနိုင်ပါသည်။',
     icon: <Sliders className="w-4 h-4 text-emerald-400" />,
   },
   {
     id: 'subtitle_style',
-    title: '၄။ မြန်မာဖောင့် ၁၀ မျိုး & စာတန်းဒီဇိုင်း',
+    title: '၃။ မြန်မာဖောင့် ၁၀ မျိုး & စာတန်းဒီဇိုင်း',
     desc: 'မြန်မာအလှဖောင့် ၁၀ မျိုး၊ Rainbow / Neon ရောင်စုံစာလုံး ၉ မျိုး၊ စာတန်းတစ်လုံးချင်း ခုန်ဖောက် (Word Pop) / ခုန်စွခုန်စွ / စာတန်းပြေး Animation များ ရွေးနိုင်ပြီး Video ပေါ်တွင် လက်ဖြင့်ဆွဲ၍ ကြိုက်သည့်နေရာ ထားနိုင်ပါသည်။',
     icon: <Type className="w-4 h-4 text-pink-400" />,
   },
   {
     id: 'logo',
-    title: '၅။ စိတ်ကြိုက် Logo / Animated စာသား Logo',
+    title: '၄။ စိတ်ကြိုက် Logo / Animated စာသား Logo',
     desc: 'Channel / Page နာမည်ကို စာလုံးတစ်လုံးချင်း လှုပ်နေမည့် (Wave / Bounce / Rainbow / Pulse) Animated စာသား Logo ဖန်တီးနိုင်သလို ကိုယ်ပိုင် PNG/JPG Logo ပုံတင်ပြီး လွင့်မျော/ခုန်စွ/ယိမ်းနွဲ့ Animation ဖြင့် Video ပေါ်တွင် လက်ဖြင့်ဆွဲ၍ ကြိုက်သည့်နေရာ ထားနိုင်ပါသည်။',
     icon: <ImagePlus className="w-4 h-4 text-amber-300" />,
   },
   {
     id: 'video_size',
-    title: '၆။ ဗီဒီယိုဆိုဒ် (TikTok / YouTube Aspect Ratio)',
+    title: '၅။ ဗီဒီယိုဆိုဒ် (TikTok / YouTube Aspect Ratio)',
     desc: 'TikTok / Reels (9:16), YouTube (16:9), FB/IG Feed (4:5), Square (1:1) ဆိုဒ်များသို့ ပြောင်းပေးပြီး နောက်ခံဝါးအပြည့် (Blur Fit) သို့မဟုတ် မျက်နှာပြင်အပြည့် (Full Crop) ရွေးချယ်နိုင်ပါသည်။',
     icon: <Maximize2 className="w-4 h-4 text-violet-400" />,
-  },
-  {
-    id: 'video_downloader',
-    title: '၇။ Video Link ဖြင့် Video ဒေါင်းလုဒ် (Video Link Downloader)',
-    desc: 'TikTok, Facebook, YouTube, Instagram သို့မဟုတ် Direct MP4 Link များကို ထည့်၍ HD/1080p/720p/MP3 အဖြစ် ဖုန်းထဲသို့ ဒေါင်းယူနိုင်ပြီး တစ်ချက်တည်းဖြင့် Edit Studio ထဲသို့ ထည့်၍ စာတန်းထိုး/ကာလာတည်းဖြတ်နိုင်ပါသည်။',
-    icon: <Download className="w-4 h-4 text-sky-400" />,
   },
   {
     id: 'export',
